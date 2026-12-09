@@ -1,0 +1,30 @@
+# Dependências e builds
+node_modules/
+dist/
+build/
+.expo/
+.next/
+*.log
+
+# Segredos e configuração local
+.env
+.env.*
+!.env.example
+*.pem
+*.p8
+*.p12
+*.keystore
+*.jks
+google-services.json
+GoogleService-Info.plist
+
+# Supabase CLI
+supabase/.temp/
+supabase/.branches/
+
+# Sistema e editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.claude/settings.local.json
