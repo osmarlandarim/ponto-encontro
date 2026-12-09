@@ -1,13 +1,13 @@
 # Testes locais do banco
 
-Roteiro SQL que aplica as migrations num Postgres 15 descartável (Docker) e confere o comportamento descrito na [SPEC.md](../migrations/SPEC.md). Não é pgTAP: fica fora de `supabase/tests/` para o `supabase test db` não tentar rodar estes arquivos.
+Roteiro SQL que aplica as migrations num Postgres 17 descartável, em Docker (a mesma versão do `config.jsonc` e dos projetos novos no Supabase), e confere o comportamento descrito na [SPEC.md](../../docs/SPEC.md). Não é pgTAP: fica fora de `supabase/tests/` para o `supabase test db` não tentar rodar estes arquivos.
 
 ## Como rodar
 
 Com o Docker Desktop rodando, na raiz do repositório:
 
 ```powershell
-powershell -File ponto-app\supabase\tests-local\rodar.ps1
+powershell -File supabase\tests-local\rodar.ps1
 ```
 
 O script roda dois cenários e apaga o container no final:

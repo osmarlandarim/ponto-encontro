@@ -1,5 +1,5 @@
-﻿# Roda as migrations e os testes num Postgres 15 descartável (Docker).
-# Uso:  powershell -File ponto-app\supabase\tests-local\rodar.ps1
+﻿# Roda as migrations e os testes num Postgres 17 descartável (Docker).
+# Uso:  powershell -File supabase\tests-local\rodar.ps1
 # Requer o Docker Desktop rodando. Apaga o container no final.
 
 # Sem 'Stop': no PowerShell 5.1, stderr de programas externos viraria erro fatal.
@@ -18,7 +18,7 @@ if ($LASTEXITCODE -ne 0) {
 function Start-Banco {
   docker rm -f $container 2>$null | Out-Null
   docker run -d --name $container -e POSTGRES_PASSWORD=x `
-    -v "${testes}:/t:ro" -v "${migrations}:/m:ro" postgres:15 | Out-Null
+    -v "${testes}:/t:ro" -v "${migrations}:/m:ro" postgres:17 | Out-Null
   for ($i = 0; $i -lt 30; $i++) {
     Start-Sleep 2
     docker exec $container psql -U postgres -q -c 'select 1' 2>$null | Out-Null

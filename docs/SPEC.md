@@ -332,7 +332,7 @@ Referência visual: o protótipo HTML do painel.
 - **Concorrência:** duas chamadas de `claim_due_jobs` (e de `claim_push_batch`) em paralelo não pegam o mesmo item.
 - **Exclusão de conta:** perfil anonimizado sobrevive à exclusão em `auth.users`; histórico mantido.
 
-> A `003` já foi validada com um roteiro SQL equivalente (88 verificações) num Postgres 15 com uma imitação mínima do Supabase. O roteiro está em [`supabase/tests-local/`](../tests-local/README.md). Falta transformar o roteiro em pgTAP e rodar no Supabase de verdade.
+> A `003` já foi validada com um roteiro SQL equivalente (88 verificações) num Postgres 17 com uma imitação mínima do Supabase. O roteiro está em [`supabase/tests-local/`](../supabase/tests-local/README.md). Falta transformar o roteiro em pgTAP e rodar no Supabase de verdade.
 
 ### 15.2 Worker (Deno test, com o Expo Push simulado)
 - Envia uma vez por usuário mesmo com o job reexecutado.
