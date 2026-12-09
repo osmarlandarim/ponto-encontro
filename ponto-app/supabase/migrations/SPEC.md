@@ -39,7 +39,8 @@ Grupos recorrentes e eventos repetidos, mapa integrado, histórico de eventos (f
 | `alert_at` | `starts_at - alert_lead_minutes`. Momento do push de prontidão. Gravado na tabela e recalculado por trigger. |
 | `timeout_at` | `alert_at + response_timeout_minutes`. Prazo para responder ao alerta. Gravado na tabela e recalculado por trigger. |
 | Duração estimada | `duration_minutes`, definida pelo organizador (padrão 6 h, de 30 min a 24 h). Exemplo: Rota do Barigui, 8 h. |
-| `ends_at` | `starts_at + duration_minutes`. Gravado na tabela e recalculado por trigger. |
+| Modo de encerramento | `end_mode`, escolhido ao criar o evento. **Automático** (`auto`, padrão): encerra sozinho quando a duração estimada acaba. **Manual** (`manual`): o organizador encerra; se esquecer, encerra sozinho 24 h depois do início. |
+| `ends_at` | Encerramento automático: `starts_at + duration_minutes` no modo automático, `starts_at + 24 h` no manual. Gravado na tabela e recalculado por trigger. |
 | Evento encerrado | O organizador tocou em "Encerrar evento" (`status = finished`) ou chegou `ends_at`, o que vier primeiro. |
 | Janela de prontidão | De `alert_at` até o evento encerrar. Quem já tem um status pode alterá-lo mesmo antes de `alert_at` (por exemplo, se o horário for adiado). |
 
@@ -76,7 +77,8 @@ scheduled ──(organizador, antes de encerrar)──► cancelled
 ```
 
 - `cancelled` grava `cancelled_at`; `finished` grava `finished_at`.
-- Se ninguém encerrar, o evento é considerado encerrado em `ends_at` (calculado, sem mudar o `status`).
+- Se ninguém encerrar, o evento é considerado encerrado em `ends_at` (calculado, sem mudar o `status`): ao fim da duração estimada no modo automático, ou 24 h depois do início no modo manual.
+- Nos dois modos o organizador pode encerrar antes, com "Encerrar evento".
 - O enum `event_status` também tem `in_progress`, que veio da `001`, mas uma restrição na tabela não aceita esse valor.
 - Depois de encerrado: ninguém muda status nem RSVP, ninguém manda aviso, e o painel fica só para leitura.
 
@@ -90,7 +92,7 @@ Todo horário em `timestamptz` (UTC). Todo id em `uuid`, exceto `event_status_lo
 | `groups`, `group_members` | — | Sem uso no MVP. |
 | `external_connections`, `external_connection_tokens` | — | Strava. Sem uso no MVP. |
 | `device_tokens` | `id`, `user_id`, `token` (único), `platform` (`ios` \| `android`), `active`, `last_seen`, `created_at` | Tokens do Expo Push. Escrita só por `register_push_token` e `unregister_push_token`. |
-| `events` | `id`, `organizer_id`, `group_id?`, `title`, `description?`, `starts_at`, `location_name?`, `latitude?`, `longitude?`, `alert_lead_minutes` (30), `response_timeout_minutes` (15), `timeout_policy` (`mark_absent` \| `remove_from_count`), `duration_minutes` (360), `alert_at`, `timeout_at`, `ends_at`, `status` (`scheduled` \| `cancelled` \| `finished`), `cancelled_at`, `finished_at`, `invite_code`, `created_at`, `updated_at` | `invite_code`: 22 caracteres base62 (cerca de 131 bits), gerado por `gen_invite_code()`. |
+| `events` | `id`, `organizer_id`, `group_id?`, `title`, `description?`, `starts_at`, `location_name?`, `latitude?`, `longitude?`, `alert_lead_minutes` (30), `response_timeout_minutes` (15), `timeout_policy` (`mark_absent` \| `remove_from_count`), `duration_minutes` (360), `end_mode` (`auto` \| `manual`, padrão `auto`), `alert_at`, `timeout_at`, `ends_at`, `status` (`scheduled` \| `cancelled` \| `finished`), `cancelled_at`, `finished_at`, `invite_code`, `created_at`, `updated_at` | `invite_code`: 22 caracteres base62 (cerca de 131 bits), gerado por `gen_invite_code()`. |
 | `event_participants` | `event_id`, `user_id`, `rsvp`, `readiness?`, `readiness_source`, `readiness_updated_at`, `arrived_at`, `finished_at`, `distance_km` (`numeric(4,1)`), `joined_via` (`organizer` \| `link`), `created_at` | PK `(event_id, user_id)`. `readiness` é nulo até o alerta. |
 | `event_status_log` | `id`, `event_id`, `user_id`, `kind` (`rsvp` \| `readiness`), `from_rsvp`, `to_rsvp`, `from_status`, `to_status`, `source` (`user` \| `timeout` \| `system`), `created_at` | Só inserção: um trigger recusa UPDATE (`ERR_IMMUTABLE`). Linhas `rsvp` preenchem só os campos de RSVP; linhas `readiness`, só os de status. |
 | `event_jobs` | `event_id`, `kind` (`alert` \| `timeout`), `run_at`, `state` (`pending` \| `running` \| `done` \| `cancelled` \| `failed`), `attempts`, `last_error`, `locked_at`, `executed_at` | PK `(event_id, kind)`: uma linha por tipo de job. Reagendar muda a linha em vez de criar outra. |
@@ -99,7 +101,7 @@ Todo horário em `timestamptz` (UTC). Todo id em `uuid`, exceto `event_status_lo
 ### 5.1 Restrições
 - `alert_lead_minutes` entre 5 e 180. `response_timeout_minutes` entre 5 e `alert_lead_minutes`, para o timeout cair antes do início.
 - `starts_at` ao criar, ou ao mudar o horário: pelo menos 10 minutos no futuro (checado nas funções).
-- `duration_minutes` entre 30 e 1440 (30 min a 24 h). Ao mudar, o novo `ends_at` precisa estar no futuro.
+- `duration_minutes` entre 30 e 1440 (30 min a 24 h). No modo manual ela é só uma estimativa para exibir. Ao mudar a duração ou o modo, o novo `ends_at` precisa estar no futuro.
 - Título com 1 a 80 caracteres; descrição com até 1000.
 - `latitude` e `longitude`: as duas preenchidas ou as duas nulas, dentro das faixas válidas.
 - As restrições de `events` e de `profiles.display_name` foram criadas como `NOT VALID`: valem para linhas novas e alteradas, não para as antigas.
@@ -124,7 +126,7 @@ Todo horário em `timestamptz` (UTC). Todo id em `uuid`, exceto `event_status_lo
 | R-14 | `maybe` não recebe o alerta de prontidão e aparece no painel em seção própria. |
 | R-15 | Horários aparecem no fuso do perfil de quem está vendo. O horário do evento é guardado em UTC. |
 | R-16 | Mudar `starts_at` envia o push "mudança de horário" a confirmados e "talvez" (exceto o organizador). Se o horário mudar de novo antes do envio, só o aviso mais recente vai. |
-| R-17 | **Fim do evento.** O status de prontidão pode ser alterado até o evento encerrar: quando o organizador toca em "Encerrar evento" (só depois de `starts_at`) ou em `ends_at`, o que vier primeiro. O organizador pode estender a duração durante o pedal. Depois disso o painel fica só para leitura. |
+| R-17 | **Fim do evento.** O status de prontidão pode ser alterado até o evento encerrar: quando o organizador toca em "Encerrar evento" (só depois de `starts_at`) ou em `ends_at`, o que vier primeiro. No modo automático, `ends_at` é o fim da duração estimada; no manual, 24 h depois do início. Durante o pedal, o organizador pode estender a duração ou trocar o modo. Depois disso o painel fica só para leitura. |
 | R-18 | **Saí atrasado.** Depois de `timeout_at` e até o evento encerrar, qualquer participante (confirmado, talvez, recusado ou sem resposta) pode avisar que saiu para encontrar o grupo: o botão "Saí atrasado" (`depart_late`) confirma a pessoa, marca "A caminho" e gera um push para os outros confirmados, exceto quem marcou "Não vou" (seção 9.1.1). O mesmo aviso sai quando quem respondeu depois do prazo marca "A caminho" pela sheet de status. No máximo um aviso por pessoa por evento. O aviso é descartado se o evento for cancelado ou encerrar antes do envio. |
 
 ## 7. API (funções Postgres chamadas por RPC no Supabase)
@@ -137,11 +139,11 @@ Erros comuns a todas as funções do app: `ERR_NOT_AUTHENTICATED`, `ERR_ACCOUNT_
 
 | Função | Quem chama | O que faz | Erros |
 |---|---|---|---|
-| `create_event(p_title, p_starts_at, p_location_name?, p_latitude?, p_longitude?, p_alert_lead_minutes = 30, p_response_timeout_minutes = 15, p_timeout_policy = 'mark_absent', p_description?, p_duration_minutes = 360)` → `events` | `authenticated` | Cria o evento; os triggers incluem o organizador e os 2 jobs. | `ERR_INVALID_TITLE`, `ERR_INVALID_TIME`, `ERR_INVALID_WINDOW`, `ERR_INVALID_LOCATION`, `ERR_INVALID_DURATION` |
-| `update_event(p_event, p_patch jsonb)` → `events` | organizador | `p_patch` traz só os campos a mudar: `title`, `description`, `starts_at`, `location_name`, `latitude`, `longitude`, `alert_lead_minutes`, `response_timeout_minutes`, `timeout_policy`, `duration_minutes`. `null` explícito limpa `description`, `location_name`, `latitude` e `longitude`. Depois de `starts_at`, só `duration_minutes` pode mudar (estender o pedal). Reagenda os jobs (R-05) e avisa mudança de horário (R-16). | `ERR_INVALID_FIELD`, `ERR_NOT_ORGANIZER`, `ERR_EVENT_CANCELLED`, `ERR_EVENT_ENDED`, `ERR_EVENT_PAST`, mais os de `create_event` |
+| `create_event(p_title, p_starts_at, p_location_name?, p_latitude?, p_longitude?, p_alert_lead_minutes = 30, p_response_timeout_minutes = 15, p_timeout_policy = 'mark_absent', p_description?, p_duration_minutes = 360, p_end_mode = 'auto')` → `events` | `authenticated` | Cria o evento; os triggers incluem o organizador e os 2 jobs. | `ERR_INVALID_TITLE`, `ERR_INVALID_TIME`, `ERR_INVALID_WINDOW`, `ERR_INVALID_LOCATION`, `ERR_INVALID_DURATION` |
+| `update_event(p_event, p_patch jsonb)` → `events` | organizador | `p_patch` traz só os campos a mudar: `title`, `description`, `starts_at`, `location_name`, `latitude`, `longitude`, `alert_lead_minutes`, `response_timeout_minutes`, `timeout_policy`, `duration_minutes`, `end_mode`. `null` explícito limpa `description`, `location_name`, `latitude` e `longitude`. Depois de `starts_at`, só `duration_minutes` e `end_mode` podem mudar (estender o pedal ou trocar o modo). Reagenda os jobs (R-05) e avisa mudança de horário (R-16). | `ERR_INVALID_FIELD`, `ERR_NOT_ORGANIZER`, `ERR_EVENT_CANCELLED`, `ERR_EVENT_ENDED`, `ERR_EVENT_PAST`, mais os de `create_event` |
 | `cancel_event(p_event)` | organizador | R-12. Idempotente. Não cancela evento encerrado. | `ERR_NOT_ORGANIZER`, `ERR_EVENT_ENDED` |
 | `finish_event(p_event)` | organizador | Encerra o evento antes de `ends_at` (R-17). Idempotente. | `ERR_NOT_ORGANIZER`, `ERR_EVENT_CANCELLED`, `ERR_EVENT_NOT_STARTED` |
-| `get_invite(p_invite_code)` → linha | `anon` e `authenticated` | Título, descrição, horário, local, nome e foto do organizador, `is_cancelled`, `is_past` (já começou), `is_ended` e `ends_at` (horário de encerramento real ou previsto). Não expõe os participantes. `event_id` e `my_rsvp` só vêm preenchidos para quem já participa. | `ERR_INVITE_NOT_FOUND` |
+| `get_invite(p_invite_code)` → linha | `anon` e `authenticated` | Título, descrição, horário, local, nome e foto do organizador, `is_cancelled`, `is_past` (já começou), `is_ended`, `ends_at` (horário de encerramento real ou automático), `end_mode` e `duration_minutes`. Não expõe os participantes. `event_id` e `my_rsvp` só vêm preenchidos para quem já participa. | `ERR_INVITE_NOT_FOUND` |
 | `join_event(p_invite_code, p_rsvp = 'confirmed')` → `uuid` | `authenticated` | Cria a participação (`joined_via = link`) se não existir e aplica o RSVP. Devolve o `event_id`. | `ERR_INVALID_RSVP`, `ERR_INVITE_NOT_FOUND`, `ERR_EVENT_CANCELLED`, `ERR_EVENT_PAST` |
 | `set_rsvp(p_event, p_rsvp)` | participante | Altera o RSVP, grava o histórico e aplica R-08. | `ERR_INVALID_RSVP`, `ERR_NOT_PARTICIPANT`, `ERR_EVENT_CANCELLED`, `ERR_EVENT_PAST` |
 | `set_readiness(p_event, p_status, p_distance_km?)` | participante | Altera a prontidão (seção 4.2), grava o histórico e aplica R-18. | `ERR_INVALID_TRANSITION`, `ERR_NOT_PARTICIPANT`, `ERR_NOT_CONFIRMED`, `ERR_EVENT_CANCELLED`, `ERR_WINDOW_CLOSED`, `ERR_INVALID_DISTANCE` |
@@ -273,7 +275,7 @@ O histórico de status e as participações passadas são mantidos, ligados ao p
 | T2 | E-mail | Entrar, criar conta, esqueci a senha |
 | T3 | Completar perfil | Nome, foto (opcional) e fuso (detectado). Aparece só se faltar nome. |
 | T4 | Início | Próximos eventos (com o próprio RSVP e status), eventos passados recentes e o botão "Criar evento". |
-| T5 | Criar / editar evento | Título, data e hora, ponto de encontro (nome e link do mapa, ou um pino), antecedência do alerta, prazo para responder, duração estimada (padrão 6 h) e política de timeout (padrão: só sinalizar). Durante o pedal, só a duração pode ser estendida. |
+| T5 | Criar / editar evento | Título, data e hora, ponto de encontro (nome e link do mapa, ou um pino), antecedência do alerta, prazo para responder, duração estimada (padrão 6 h), encerramento (automático pela duração, padrão, ou manual com limite de 24 h) e política de timeout (padrão: só sinalizar). Durante o pedal, só a duração e o modo de encerramento podem mudar. |
 | T6 | Compartilhar convite | Link, botão de compartilhar (WhatsApp em destaque) e copiar link. |
 | T7 | Convite recebido | Dados do evento e os botões Confirmado, Talvez e Recusado. |
 | T8 | Painel do evento | Cabeçalho (título, horário, contagem regressiva, local com botões de Google Maps e Waze), resumo, lista por status em tempo real (avatar, nome, status, há quanto tempo) e seções "Talvez" e "Fora da contagem". Depois do prazo, botão "Saí atrasado" para quem ainda não está a caminho. Para o organizador, depois do início: "Estender" e "Encerrar evento". Encerrado: só leitura, com o horário de encerramento. |
@@ -309,7 +311,7 @@ Referência visual: o protótipo HTML do painel.
 | P7 | "Talvez" e o alerta | Não recebe; aparece no painel. |
 | P9 | Histórico depois da exclusão | Mantido, ligado ao perfil anonimizado. |
 | P10 | Quem vê o painel | Qualquer participante, inclusive quem recusou. |
-| P11 | Fim do evento | Duração estimada por evento, definida pelo organizador (padrão 6 h). Encerra quando o organizador toca em "Encerrar evento" ou quando a duração acaba; depois disso, só leitura. Com grupos (fase 2), avaliar se membros do grupo também podem definir a duração. |
+| P11 | Fim do evento | Duração estimada por evento, definida pelo organizador (padrão 6 h). Ao criar, o organizador escolhe o encerramento: automático (quando a duração acaba) ou manual (ele encerra; se esquecer, encerra sozinho em 24 h). Nos dois modos pode encerrar antes; depois disso, só leitura. Com grupos (fase 2), avaliar se membros do grupo também podem definir a duração. |
 | P12 | `remove_from_count` | Quem responde depois do timeout volta para a contagem. |
 
 ### 14.2 Em aberto
@@ -330,7 +332,7 @@ Referência visual: o protótipo HTML do painel.
 - **Concorrência:** duas chamadas de `claim_due_jobs` (e de `claim_push_batch`) em paralelo não pegam o mesmo item.
 - **Exclusão de conta:** perfil anonimizado sobrevive à exclusão em `auth.users`; histórico mantido.
 
-> A `003` já foi validada com um roteiro SQL equivalente (80 verificações) num Postgres 15 com uma imitação mínima do Supabase. O roteiro está em [`supabase/tests-local/`](../tests-local/README.md). Falta transformar o roteiro em pgTAP e rodar no Supabase de verdade.
+> A `003` já foi validada com um roteiro SQL equivalente (88 verificações) num Postgres 15 com uma imitação mínima do Supabase. O roteiro está em [`supabase/tests-local/`](../tests-local/README.md). Falta transformar o roteiro em pgTAP e rodar no Supabase de verdade.
 
 ### 15.2 Worker (Deno test, com o Expo Push simulado)
 - Envia uma vez por usuário mesmo com o job reexecutado.

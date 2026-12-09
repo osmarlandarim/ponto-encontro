@@ -214,6 +214,27 @@ select count(*) from claim_push_batch(100);
 reset role;
 select pg_temp.ok((select state='skipped' from push_deliveries where kind='late_departure' and subject_user_id='00000000-0000-0000-0000-00000000000c'), 'aviso descartado depois do encerramento');
 
+-- ===== Encerramento manual (garantia de 24h) =====
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+set role authenticated;
+insert into ctx select 'e5', (create_event('Pedal sem hora', now()+interval '1 day', p_duration_minutes=>120, p_end_mode=>'manual')).id;
+select pg_temp.ok((select end_mode='manual' and ends_at = starts_at + interval '24 hours' from events where title='Pedal sem hora'), 'manual: encerra sozinho em 24h');
+select pg_temp.ok((select end_mode='auto' and ends_at = starts_at + interval '10 hours' from events where title='Rota do Barigui'), 'padrão continua automático');
+reset role;
+update events set starts_at = now() - interval '3 hours' where title='Pedal sem hora';
+select pg_temp.ok((select not private.event_ended(e) from events e where title='Pedal sem hora'), 'manual: 3h depois (duração 2h) ainda aberto');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+set role authenticated;
+select pg_temp.expect_err($$select update_event((select v::uuid from ctx where k='e5'), '{"end_mode":"auto"}')$$, 'ERR_INVALID_DURATION');
+select update_event((select v::uuid from ctx where k='e5'), '{"end_mode":"auto","duration_minutes":300}');
+select pg_temp.ok((select end_mode='auto' and ends_at = starts_at + interval '5 hours' from events where title='Pedal sem hora'), 'trocou para automático com 5h');
+select update_event((select v::uuid from ctx where k='e5'), '{"end_mode":"manual"}');
+select pg_temp.ok((select ends_at = starts_at + interval '24 hours' from events where title='Pedal sem hora'), 'voltou para manual');
+select pg_temp.ok((select end_mode='manual' and duration_minutes=300 from get_invite((select invite_code from events where title='Pedal sem hora'))), 'convite mostra o modo');
+reset role;
+update events set starts_at = now() - interval '25 hours' where title='Pedal sem hora';
+select pg_temp.ok((select private.event_ended(e) from events e where title='Pedal sem hora'), 'manual sem encerrar: fecha em 24h');
+
 -- ===== Concorrência / backoff =====
 update event_jobs set state='pending', run_at=now()-interval '1 min', attempts=0 where event_id=(select v::uuid from ctx where k='e2');
 set role service_role;

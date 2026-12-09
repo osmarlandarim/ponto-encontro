@@ -9,6 +9,12 @@ $migrations = Join-Path (Split-Path $PSScriptRoot -Parent) 'migrations'
 $container  = 'ponto-pgtest'
 $falhou     = $false
 
+docker info --format '{{.ServerVersion}}' 2>$null | Out-Null
+if ($LASTEXITCODE -ne 0) {
+  Write-Host 'O Docker não está rodando. Abra o Docker Desktop e tente de novo.' -ForegroundColor Red
+  exit 1
+}
+
 function Start-Banco {
   docker rm -f $container 2>$null | Out-Null
   docker run -d --name $container -e POSTGRES_PASSWORD=x `

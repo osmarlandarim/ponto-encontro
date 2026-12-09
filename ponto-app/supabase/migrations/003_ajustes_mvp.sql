@@ -5,8 +5,11 @@
 -- Decisões aplicadas (propostas da spec):
 --   P2  events.status usa 'scheduled', 'cancelled' e 'finished' (encerrado
 --       pelo organizador). Cada evento tem duração estimada (duration_minutes,
---       padrão 6h); ends_at = starts_at + duração. Encerrado = status
---       'finished' ou now() >= ends_at.
+--       padrão 6h) e modo de encerramento (end_mode):
+--         'auto'   -> encerra sozinho em ends_at = starts_at + duração;
+--         'manual' -> o organizador encerra; se não encerrar, ends_at =
+--                     starts_at + 24h.
+--       Encerrado = status 'finished' ou now() >= ends_at.
 --   P4  O usuário pode voltar uma etapa de prontidão.
 --   P5  response_timeout_minutes <= alert_lead_minutes.
 --   P6  Quem confirma depois do alerta entra em 'pending' e recebe o push
@@ -43,6 +46,7 @@ create type public.join_source as enum ('organizer','link');
 create type public.log_kind    as enum ('rsvp','readiness');
 create type public.push_kind   as enum ('readiness','event_cancelled','event_rescheduled','late_departure');
 create type public.push_state  as enum ('queued','sending','sent','failed','skipped');
+create type public.end_mode    as enum ('auto','manual');
 
 -- =====================================================================
 -- 1) PERFIS
@@ -105,7 +109,8 @@ alter table public.events
   add column if not exists cancelled_at     timestamptz,
   add column if not exists finished_at      timestamptz,
   add column if not exists duration_minutes int not null default 360,
-  add column if not exists ends_at          timestamptz;
+  add column if not exists end_mode         public.end_mode not null default 'auto',
+  add column if not exists ends_at          timestamptz;   -- encerramento automático (calculado)
 update public.events set status = 'scheduled' where status = 'in_progress';
 update public.events set cancelled_at = updated_at where status = 'cancelled' and cancelled_at is null;
 update public.events set finished_at  = updated_at where status = 'finished'  and finished_at  is null;
@@ -117,12 +122,20 @@ alter table public.events
   add constraint events_duration_chk check (duration_minutes between 30 and 1440) not valid;
 create index if not exists events_ends_at_idx on public.events (ends_at);
 
+-- Horário de encerramento automático conforme o modo
+create function public.event_auto_end(p_starts_at timestamptz, p_mode public.end_mode, p_duration int)
+returns timestamptz language sql immutable as $$
+  select p_starts_at + case p_mode when 'manual' then interval '24 hours'
+                                   else make_interval(mins => p_duration) end;
+$$;
+revoke all on function public.event_auto_end(timestamptz, public.end_mode, int) from public, anon, authenticated;
+
 -- Recalcula também ends_at
 create or replace function public.events_compute_times() returns trigger language plpgsql as $$
 begin
   new.alert_at   := new.starts_at - make_interval(mins => new.alert_lead_minutes);
   new.timeout_at := new.alert_at  + make_interval(mins => new.response_timeout_minutes);
-  new.ends_at    := new.starts_at + make_interval(mins => new.duration_minutes);
+  new.ends_at    := public.event_auto_end(new.starts_at, new.end_mode, new.duration_minutes);
   new.updated_at := now();
   return new;
 end $$;
@@ -414,7 +427,8 @@ create function public.create_event(
   p_response_timeout_minutes int default 15,
   p_timeout_policy           public.timeout_policy default 'mark_absent',
   p_description              text default null,
-  p_duration_minutes         int default 360
+  p_duration_minutes         int default 360,
+  p_end_mode                 public.end_mode default 'auto'
 ) returns public.events
 language plpgsql security definer set search_path = public as $$
 declare
@@ -426,17 +440,20 @@ begin
   if p_starts_at < now() + interval '10 minutes' then raise exception 'ERR_INVALID_TIME'; end if;
 
   insert into events (organizer_id, title, description, starts_at, location_name, latitude, longitude,
-                      alert_lead_minutes, response_timeout_minutes, timeout_policy, duration_minutes)
+                      alert_lead_minutes, response_timeout_minutes, timeout_policy, duration_minutes,
+                      end_mode)
   values (v_uid, btrim(p_title), nullif(btrim(p_description), ''), p_starts_at,
           nullif(btrim(p_location_name), ''), p_latitude, p_longitude,
-          p_alert_lead_minutes, p_response_timeout_minutes, p_timeout_policy, p_duration_minutes)
+          p_alert_lead_minutes, p_response_timeout_minutes, p_timeout_policy, p_duration_minutes,
+          coalesce(p_end_mode, 'auto'))
   returning * into v_row;
   return v_row;
 end $$;
 
 -- p_patch: objeto JSON só com os campos a mudar. null explícito limpa
 -- description, location_name, latitude e longitude.
--- Depois do início só duration_minutes pode mudar (estender o pedal).
+-- Depois do início só duration_minutes e end_mode podem mudar (estender o
+-- pedal ou trocar o modo de encerramento).
 create function public.update_event(p_event uuid, p_patch jsonb) returns public.events
 language plpgsql security definer set search_path = public as $$
 declare
@@ -451,7 +468,7 @@ begin
   for v_key in select jsonb_object_keys(p_patch) loop
     if v_key not in ('title','description','starts_at','location_name','latitude','longitude',
                      'alert_lead_minutes','response_timeout_minutes','timeout_policy',
-                     'duration_minutes') then
+                     'duration_minutes','end_mode') then
       raise exception 'ERR_INVALID_FIELD' using detail = v_key;
     end if;
   end loop;
@@ -461,7 +478,8 @@ begin
   if v_old.status = 'cancelled' then raise exception 'ERR_EVENT_CANCELLED'; end if;
   if private.event_ended(v_old) then raise exception 'ERR_EVENT_ENDED'; end if;
   if now() >= v_old.starts_at
-     and exists (select 1 from jsonb_object_keys(p_patch) k where k <> 'duration_minutes') then
+     and exists (select 1 from jsonb_object_keys(p_patch) k
+                  where k not in ('duration_minutes','end_mode')) then
     raise exception 'ERR_EVENT_PAST';
   end if;
 
@@ -481,6 +499,8 @@ begin
   end if;
   if p_patch ? 'duration_minutes' then
     v_new.duration_minutes := (p_patch->>'duration_minutes')::int; end if;
+  if p_patch ? 'end_mode' then
+    v_new.end_mode := coalesce((p_patch->>'end_mode')::public.end_mode, v_old.end_mode); end if;
 
   perform private.validate_event(v_new.title, v_new.starts_at, v_new.latitude, v_new.longitude,
                                  v_new.alert_lead_minutes, v_new.response_timeout_minutes,
@@ -489,8 +509,9 @@ begin
      and v_new.starts_at < now() + interval '10 minutes' then
     raise exception 'ERR_INVALID_TIME';
   end if;
-  -- Para encerrar agora existe finish_event; a nova duração não pode já ter passado.
-  if v_new.starts_at + make_interval(mins => v_new.duration_minutes) <= now() then
+  -- Para encerrar agora existe finish_event; o novo encerramento automático
+  -- não pode já ter passado.
+  if public.event_auto_end(v_new.starts_at, v_new.end_mode, v_new.duration_minutes) <= now() then
     raise exception 'ERR_INVALID_DURATION';
   end if;
 
@@ -500,7 +521,8 @@ begin
     alert_lead_minutes = v_new.alert_lead_minutes,
     response_timeout_minutes = v_new.response_timeout_minutes,
     timeout_policy = v_new.timeout_policy,
-    duration_minutes = v_new.duration_minutes
+    duration_minutes = v_new.duration_minutes,
+    end_mode = v_new.end_mode
   where id = p_event
   returning * into v_new;
 
@@ -559,6 +581,8 @@ returns table (
   is_past              boolean,     -- já começou: não aceita mais RSVP
   is_ended             boolean,     -- encerrado (organizador ou duração)
   ends_at              timestamptz,
+  end_mode             public.end_mode,
+  duration_minutes     int,
   my_rsvp              public.rsvp_status
 )
 language plpgsql stable security definer set search_path = public as $$
@@ -572,6 +596,7 @@ begin
          e.status = 'cancelled', now() >= e.starts_at,
          e.status = 'finished' or now() >= e.ends_at,
          coalesce(e.finished_at, e.ends_at),
+         e.end_mode, e.duration_minutes,
          p.rsvp
     from events e
     join profiles o on o.id = e.organizer_id
@@ -959,7 +984,7 @@ end $$;
 -- No Supabase, funções novas em public ganham EXECUTE para anon e
 -- authenticated por padrão: tudo é revogado e liberado um a um.
 revoke all on function
-  public.create_event(text, timestamptz, text, double precision, double precision, int, int, public.timeout_policy, text, int),
+  public.create_event(text, timestamptz, text, double precision, double precision, int, int, public.timeout_policy, text, int, public.end_mode),
   public.update_event(uuid, jsonb),
   public.cancel_event(uuid),
   public.finish_event(uuid),
@@ -981,7 +1006,7 @@ from public, anon, authenticated;
 
 grant execute on function public.get_invite(text) to anon, authenticated;
 grant execute on function
-  public.create_event(text, timestamptz, text, double precision, double precision, int, int, public.timeout_policy, text, int),
+  public.create_event(text, timestamptz, text, double precision, double precision, int, int, public.timeout_policy, text, int, public.end_mode),
   public.update_event(uuid, jsonb),
   public.cancel_event(uuid),
   public.finish_event(uuid),
