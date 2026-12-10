@@ -1,0 +1,217 @@
+// T8 · Painel do evento: contagem, resumo, meu status e a lista em tempo real.
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Linking, RefreshControl, View } from 'react-native';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { MapPin } from 'lucide-react-native';
+import { supabase } from '../../supabase';
+import { useMeuId } from '../../sessao';
+import { encerrado, lerEvento, nomeDe, resumo, type Evento, type Participante } from '../../eventos';
+import { contagem, dia, ha, hora, mensagemDeErro } from '../../formato';
+import { ORDEM, type Escolhivel, type Prontidao, type Rsvp } from '../../status';
+import { Aviso, Botao, Cartao, ItemLista, Lista, Secao, Tela, Texto, Vazio } from '../../componentes/ui';
+import { EscolhaStatus, SeloStatus } from '../../componentes/status';
+import { esp, raio, useCores } from '../../tema';
+
+export default function Painel() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const c = useCores();
+  const eu = useMeuId();
+  const [evento, setEvento] = useState<Evento | null | undefined>(undefined);
+  const [erro, setErro] = useState('');
+  const [carregando, setCarregando] = useState(false);
+  const [agora, setAgora] = useState(() => Date.now());
+  const [enviando, setEnviando] = useState(false);
+
+  const carregar = useCallback(async () => {
+    setCarregando(true);
+    try {
+      setEvento(await lerEvento(id));
+      setErro('');
+    } catch (e) {
+      setErro(mensagemDeErro(e));
+    }
+    setCarregando(false);
+  }, [id]);
+
+  // Tempo real (SPEC 7.4): ao conectar ou reconectar, recarrega tudo.
+  useEffect(() => {
+    const canal = supabase.channel(`evento:${id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'event_participants', filter: `event_id=eq.${id}` }, carregar)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'events', filter: `id=eq.${id}` }, carregar)
+      .subscribe(() => { carregar(); });   // conectou, reconectou ou falhou: lê do banco
+    return () => { supabase.removeChannel(canal); };
+  }, [id, carregar]);
+
+  useEffect(() => {
+    const t = setInterval(() => setAgora(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+
+  const eu_ = evento?.event_participants.find((p) => p.user_id === eu);
+
+  async function escolherStatus(s: Escolhivel) {
+    if (!evento || !eu_) return;
+    const antes = eu_.readiness;
+    trocarMeu({ readiness: s, readiness_updated_at: new Date().toISOString() });   // otimista
+    setEnviando(true);
+    const { error } = await supabase.rpc('set_readiness', { p_event: evento.id, p_status: s });
+    setEnviando(false);
+    if (error) {
+      trocarMeu({ readiness: antes });
+      setErro(mensagemDeErro(error));
+    } else setErro('');
+  }
+
+  async function responderConvite(r: Rsvp) {
+    if (!evento) return;
+    setEnviando(true);
+    const { error } = await supabase.rpc('set_rsvp', { p_event: evento.id, p_rsvp: r });
+    setEnviando(false);
+    if (error) setErro(mensagemDeErro(error));
+    else carregar();
+  }
+
+  function trocarMeu(p: Partial<Participante>) {
+    setEvento((e) => e && {
+      ...e, event_participants: e.event_participants.map((x) => (x.user_id === eu ? { ...x, ...p } : x)),
+    });
+  }
+
+  if (evento === undefined) {
+    return <View style={{ flex: 1, backgroundColor: c.fundo, justifyContent: 'center' }}><ActivityIndicator color={c.destaque} /></View>;
+  }
+  if (evento === null) {
+    return <Tela semTopo><Vazio texto={erro || 'Evento não encontrado ou você não participa dele.'} /></Tela>;
+  }
+
+  const inicio = new Date(evento.starts_at).getTime();
+  const fim = encerrado(evento, agora);
+  const cancelado = evento.status === 'cancelled';
+  const janelaAberta = !fim && (agora >= new Date(evento.alert_at).getTime() || !!eu_?.readiness);
+
+  return (
+    <Tela semTopo refreshControl={<RefreshControl refreshing={carregando} onRefresh={carregar} />}>
+      <Stack.Screen options={{ title: evento.title }} />
+
+      <Cabecalho evento={evento} agora={agora} />
+
+      {erro ? <Aviso texto={erro} erro /> : null}
+
+      {cancelado ? <Aviso texto="Este evento foi cancelado pelo organizador." erro />
+        : fim ? <Aviso texto={`Evento encerrado. O painel fica só para leitura.`} />
+        : null}
+
+      {!fim && eu_ && eu_.rsvp !== 'confirmed' && agora < inicio ? (
+        <View style={{ gap: esp[3] }}>
+          <Secao>{eu_.rsvp === 'invited' ? 'Você vai?' : 'Sua resposta'}</Secao>
+          <View style={{ flexDirection: 'row', gap: esp[2], flexWrap: 'wrap' }}>
+            <Botao titulo="Vou" onPress={() => responderConvite('confirmed')} disabled={enviando} />
+            <Botao titulo="Talvez" tipo={eu_.rsvp === 'maybe' ? 'principal' : 'secundario'} onPress={() => responderConvite('maybe')} disabled={enviando} />
+            <Botao titulo="Não vou" tipo={eu_.rsvp === 'declined' ? 'principal' : 'secundario'} onPress={() => responderConvite('declined')} disabled={enviando} />
+          </View>
+        </View>
+      ) : null}
+
+      {eu_?.rsvp === 'confirmed' && !fim ? (
+        <View style={{ gap: esp[3] }}>
+          <Secao>Como você está?</Secao>
+          {janelaAberta
+            ? <EscolhaStatus atual={eu_.readiness} onEscolher={escolherStatus} />
+            : <Texto suave>Você poderá marcar seu status a partir das {hora(evento.alert_at)}, quando chega o alerta.</Texto>}
+        </View>
+      ) : null}
+
+      <Participantes evento={evento} agora={agora} eu={eu} />
+    </Tela>
+  );
+}
+
+function Cabecalho({ evento: e, agora }: { evento: Evento; agora: number }) {
+  const c = useCores();
+  const inicio = new Date(e.starts_at).getTime();
+  const falta = inicio - agora;
+  const r = resumo(e);
+  const temLocal = !!(e.location_name || (e.latitude != null && e.longitude != null));
+
+  function abrirMapa(app: 'google' | 'waze') {
+    const coord = e.latitude != null && e.longitude != null ? `${e.latitude},${e.longitude}` : null;
+    const busca = encodeURIComponent(coord ?? e.location_name ?? '');
+    const url = app === 'google'
+      ? `https://www.google.com/maps/search/?api=1&query=${busca}`
+      : coord ? `https://waze.com/ul?ll=${coord}&navigate=yes` : `https://waze.com/ul?q=${busca}&navigate=yes`;
+    Linking.openURL(url);
+  }
+
+  return (
+    <View style={{ gap: esp[3] }}>
+      <Cartao style={{ borderRadius: raio.lg }}>
+        <Texto estilo="legenda" suave>{dia(e.starts_at)} · {hora(e.starts_at)}</Texto>
+        {e.status === 'scheduled' && falta > 0 ? (
+          <View>
+            <Texto estilo="contagem" cor={c.destaque} accessibilityLabel={`Começa em ${Math.ceil(falta / 60000)} minutos`}>
+              {falta > 86_400_000 ? `${Math.floor(falta / 86_400_000)} d` : contagem(falta)}
+            </Texto>
+            <Texto estilo="legenda" suave>para começar</Texto>
+          </View>
+        ) : e.status === 'scheduled' && !encerrado(e, agora) ? (
+          <Texto estilo="titulo" cor={c.destaque}>Começou às {hora(e.starts_at)}</Texto>
+        ) : null}
+        {e.location_name ? <Texto>{e.location_name}</Texto> : null}
+        {e.description ? <Texto suave>{e.description}</Texto> : null}
+        {temLocal ? (
+          <View style={{ flexDirection: 'row', gap: esp[2], flexWrap: 'wrap' }}>
+            <Botao titulo="Google Maps" tipo="secundario" compacto Icone={MapPin} onPress={() => abrirMapa('google')} />
+            <Botao titulo="Waze" tipo="secundario" compacto onPress={() => abrirMapa('waze')} />
+          </View>
+        ) : null}
+      </Cartao>
+      <View accessibilityLabel="Resumo" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: esp[2], backgroundColor: c.superficieFunda, borderRadius: raio.md, padding: esp[3] }}>
+        {(['arrived', 'on_the_way', 'preparing', 'pending', 'no_response', 'cannot_go'] as Prontidao[])
+          .filter((s) => r[s])
+          .map((s) => <SeloStatus key={s} status={s} numero={r[s]} />)}
+        {Object.keys(r).length === 0
+          ? <Texto estilo="legenda" suave>Os status aparecem aqui a partir das {hora(e.alert_at)}.</Texto> : null}
+      </View>
+    </View>
+  );
+}
+
+function Participantes({ evento: e, agora, eu }: { evento: Evento; agora: number; eu: string }) {
+  const grupos = useMemo(() => {
+    const ps = e.event_participants;
+    const confirmados = ps.filter((p) => p.rsvp === 'confirmed').sort((a, b) => {
+      const oa = ORDEM.indexOf(a.readiness ?? 'pending'), ob = ORDEM.indexOf(b.readiness ?? 'pending');
+      if (oa !== ob) return oa - ob;
+      return (b.readiness_updated_at ?? '').localeCompare(a.readiness_updated_at ?? '');
+    });
+    return [
+      { titulo: 'Quem vem', lista: confirmados, comStatus: true },
+      { titulo: 'Talvez', lista: ps.filter((p) => p.rsvp === 'maybe'), comStatus: false },
+      { titulo: 'Ainda não responderam', lista: ps.filter((p) => p.rsvp === 'invited'), comStatus: false },
+      { titulo: 'Não vão', lista: ps.filter((p) => p.rsvp === 'declined'), comStatus: false },
+    ].filter((g) => g.lista.length > 0);
+  }, [e.event_participants]);
+
+  return (
+    <>
+      {grupos.map((g) => (
+        <View key={g.titulo} style={{ gap: esp[3] }}>
+          <Secao>{`${g.titulo} · ${g.lista.length}`}</Secao>
+          <Lista>
+            {g.lista.map((p, i) => (
+              <ItemLista
+                key={p.user_id}
+                primeiro={i === 0}
+                nome={p.user_id === eu ? `${nomeDe(p)} (você)` : nomeDe(p)}
+                url={p.profiles?.avatar_url}
+                info={g.comStatus && p.readiness_updated_at ? ha(p.readiness_updated_at, agora)
+                  : p.user_id === e.organizer_id ? 'Organizador' : undefined}
+                direita={g.comStatus && p.readiness ? <SeloStatus status={p.readiness} /> : null}
+              />
+            ))}
+          </Lista>
+        </View>
+      ))}
+    </>
+  );
+}

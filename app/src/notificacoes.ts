@@ -79,11 +79,16 @@ export async function registrarToken(): Promise<string> {
     p_platform: Platform.OS === 'ios' ? 'ios' : 'android',
   });
   if (error) throw new Error(error.message);
+  ultimoToken = token;
   return token;
 }
 
-export async function desregistrarToken(token: string | null): Promise<void> {
+let ultimoToken: string | null = null;
+
+/** Tira este aparelho dos pushes (ao sair da conta). */
+export async function desregistrarToken(token: string | null = ultimoToken): Promise<void> {
   if (token) await supabase.rpc('unregister_push_token', { p_token: token });
+  ultimoToken = null;
 }
 
 // ---------------------------------------------------------------------------

@@ -1,0 +1,267 @@
+// Componentes base do padrão visual (design system "Ponto").
+import type { ReactNode } from 'react';
+import {
+  ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View,
+  type PressableProps, type ScrollViewProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle,
+  type ViewStyle,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { LucideIcon } from 'lucide-react-native';
+import { esp, fonte, raio, tamanho, tipografia, useCores, type EstiloTexto } from '../tema';
+
+// ------------------------------------------------------------------ Texto
+export function Texto({
+  estilo = 'corpo', suave, cor, style, ...resto
+}: TextProps & { estilo?: EstiloTexto; suave?: boolean; cor?: string }) {
+  const c = useCores();
+  return (
+    <Text
+      {...resto}
+      style={[tipografia[estilo] as TextStyle, { color: cor ?? (suave ? c.textoSuave : c.texto) }, style]}
+    />
+  );
+}
+
+// ------------------------------------------------------------------ Tela
+/** Tela rolável com o fundo do tema e as margens padrão. */
+export function Tela({
+  children, titulo, semTopo, contentContainerStyle, ...resto
+}: ScrollViewProps & { titulo?: string; semTopo?: boolean }) {
+  const c = useCores();
+  const topo = useSafeAreaInsets().top;
+  return (
+    <ScrollView
+      {...resto}
+      style={{ flex: 1, backgroundColor: c.fundo }}
+      contentInsetAdjustmentBehavior="automatic"
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={[
+        { padding: esp[4], paddingTop: semTopo ? esp[4] : topo + esp[4], paddingBottom: esp[8] * 3, gap: esp[4] },
+        contentContainerStyle,
+      ]}
+    >
+      {titulo ? <Texto estilo="display" accessibilityRole="header">{titulo}</Texto> : null}
+      {children}
+    </ScrollView>
+  );
+}
+
+/** Título de seção em caixa alta pequena ("HOJE", "QUEM VEM"). */
+export function Secao({ children }: { children: ReactNode }) {
+  return (
+    <Texto estilo="legenda" suave accessibilityRole="header"
+      style={{ fontFamily: fonte.negrito, textTransform: 'uppercase', letterSpacing: 0.6, marginTop: esp[2] }}>
+      {children}
+    </Texto>
+  );
+}
+
+// ------------------------------------------------------------------ Botão
+type TipoBotao = 'principal' | 'secundario' | 'discreto' | 'perigo';
+
+export function Botao({
+  titulo, tipo = 'principal', Icone, carregando, largo, compacto, disabled, style, ...resto
+}: PressableProps & {
+  titulo: string; tipo?: TipoBotao; Icone?: LucideIcon; carregando?: boolean; largo?: boolean; compacto?: boolean;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const c = useCores();
+  const cores = {
+    principal: { fundo: c.destaque, texto: c.sobreDestaque, borda: 'transparent' },
+    secundario: { fundo: c.superficie, texto: c.texto, borda: c.bordaForte },
+    discreto: { fundo: 'transparent', texto: c.destaque, borda: 'transparent' },
+    perigo: { fundo: 'transparent', texto: c.perigo, borda: c.perigo },
+  }[tipo];
+  const inativo = disabled || carregando;
+  return (
+    <Pressable
+      {...resto}
+      disabled={inativo}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!inativo, busy: !!carregando }}
+      hitSlop={compacto ? 4 : undefined}
+      style={({ pressed }) => [
+        {
+          minHeight: compacto ? 40 : tamanho.toqueMin, paddingHorizontal: esp[4], borderRadius: raio.md,
+          borderWidth: 1.5, borderColor: cores.borda, backgroundColor: cores.fundo,
+          flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: esp[2],
+          alignSelf: largo ? 'stretch' : 'flex-start', opacity: inativo ? 0.45 : pressed ? 0.75 : 1,
+        },
+        style,
+      ]}
+    >
+      {carregando ? <ActivityIndicator color={cores.texto} size="small" />
+        : Icone ? <Icone size={tamanho.icone} color={cores.texto} strokeWidth={2} /> : null}
+      <Texto estilo="rotulo" cor={cores.texto}>{titulo}</Texto>
+    </Pressable>
+  );
+}
+
+// ------------------------------------------------------------------ Campo
+export function Campo({
+  rotulo, erro, ajuda, style, ...resto
+}: TextInputProps & { rotulo: string; erro?: string; ajuda?: string }) {
+  const c = useCores();
+  return (
+    <View style={{ gap: 6 }}>
+      <Texto estilo="rotulo">{rotulo}</Texto>
+      <TextInput
+        {...resto}
+        accessibilityLabel={rotulo}
+        placeholderTextColor={c.textoSuave}
+        style={[
+          tipografia.corpo, {
+            color: c.texto, backgroundColor: c.superficie, borderWidth: 1.5,
+            borderColor: erro ? c.perigo : c.bordaForte, borderRadius: raio.sm,
+            minHeight: tamanho.toqueMin, paddingHorizontal: esp[3], paddingVertical: esp[2],
+          },
+          style,
+        ]}
+      />
+      {erro || ajuda ? <Texto estilo="legenda" cor={erro ? c.perigo : c.textoSuave}>{erro ?? ajuda}</Texto> : null}
+    </View>
+  );
+}
+
+/** Campo que parece um Campo, mas abre algo ao tocar (data, hora). */
+export function CampoToque({ rotulo, valor, onPress }: { rotulo: string; valor: string; onPress: () => void }) {
+  const c = useCores();
+  return (
+    <View style={{ gap: 6, flex: 1 }}>
+      <Texto estilo="rotulo">{rotulo}</Texto>
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={`${rotulo}: ${valor}`}
+        style={{
+          backgroundColor: c.superficie, borderWidth: 1.5, borderColor: c.bordaForte, borderRadius: raio.sm,
+          minHeight: tamanho.toqueMin, paddingHorizontal: esp[3], justifyContent: 'center',
+        }}
+      >
+        <Texto>{valor}</Texto>
+      </Pressable>
+    </View>
+  );
+}
+
+// ------------------------------------------------------------------ Avatar
+export function iniciais(nome: string): string {
+  const partes = nome.trim().split(/\s+/).filter(Boolean);
+  const a = partes[0]?.[0] ?? '?';
+  const b = partes.length > 1 ? partes[partes.length - 1][0] : '';
+  return (a + b).toUpperCase();
+}
+
+export function Avatar({ nome, url, pequeno }: { nome: string; url?: string | null; pequeno?: boolean }) {
+  const c = useCores();
+  const lado = pequeno ? 28 : tamanho.avatar;
+  if (url) {
+    return <Image source={{ uri: url }} accessibilityIgnoresInvertColors
+      style={{ width: lado, height: lado, borderRadius: lado / 2, backgroundColor: c.superficieFunda }} />;
+  }
+  return (
+    <View style={{
+      width: lado, height: lado, borderRadius: lado / 2, backgroundColor: c.superficieFunda,
+      alignItems: 'center', justifyContent: 'center',
+    }}>
+      <Text allowFontScaling={false} style={{ fontFamily: fonte.semi, fontSize: pequeno ? 12 : 15, color: c.texto }}>
+        {iniciais(nome)}
+      </Text>
+    </View>
+  );
+}
+
+// ------------------------------------------------------------------ Chip
+export function Chip({
+  texto, selecionado, onPress, Icone, avatar,
+}: {
+  texto: string; selecionado: boolean; onPress: () => void; Icone?: LucideIcon;
+  avatar?: { nome: string; url?: string | null };
+}) {
+  const c = useCores();
+  const cor = selecionado ? c.destaqueTexto : c.texto;
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={4}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: selecionado }}
+      style={({ pressed }) => ({
+        minHeight: 40, borderRadius: raio.pilula, borderWidth: 1.5,
+        borderColor: selecionado ? c.destaque : c.bordaForte,
+        backgroundColor: selecionado ? c.destaqueSuave : c.superficie,
+        paddingLeft: avatar ? 6 : esp[4], paddingRight: avatar ? esp[3] : esp[4],
+        flexDirection: 'row', alignItems: 'center', gap: esp[2], opacity: pressed ? 0.75 : 1,
+      })}
+    >
+      {avatar ? <Avatar nome={avatar.nome} url={avatar.url} pequeno /> : null}
+      {Icone ? <Icone size={tamanho.icone} color={cor} /> : null}
+      <Texto estilo="rotulo" cor={cor}>{texto}</Texto>
+    </Pressable>
+  );
+}
+
+// ------------------------------------------------------------------ Cartão e lista
+export function Cartao({ children, style, onPress }: { children: ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void }) {
+  const c = useCores();
+  const base: ViewStyle = {
+    backgroundColor: c.superficie, borderWidth: 1, borderColor: c.borda, borderRadius: raio.md, padding: esp[4], gap: esp[3],
+  };
+  if (!onPress) return <View style={[base, style]}>{children}</View>;
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button"
+      style={({ pressed }) => [base, { opacity: pressed ? 0.8 : 1 }, style]}>
+      {children}
+    </Pressable>
+  );
+}
+
+export function Lista({ children }: { children: ReactNode }) {
+  const c = useCores();
+  return (
+    <View style={{ backgroundColor: c.superficie, borderWidth: 1, borderColor: c.borda, borderRadius: raio.md, overflow: 'hidden' }}>
+      {children}
+    </View>
+  );
+}
+
+export function ItemLista({
+  primeiro, nome, url, info, direita, onPress,
+}: {
+  primeiro?: boolean; nome: string; url?: string | null; info?: string; direita?: ReactNode; onPress?: () => void;
+}) {
+  const c = useCores();
+  return (
+    <Pressable
+      disabled={!onPress}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: 'row', alignItems: 'center', gap: esp[3], minHeight: 64,
+        paddingVertical: esp[3], paddingHorizontal: esp[4],
+        borderTopWidth: primeiro ? 0 : 1, borderTopColor: c.borda, opacity: pressed ? 0.75 : 1,
+      })}
+    >
+      <Avatar nome={nome} url={url} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Texto estilo="subtitulo" numberOfLines={1}>{nome}</Texto>
+        {info ? <Texto estilo="legenda" suave numberOfLines={1}>{info}</Texto> : null}
+      </View>
+      {direita}
+    </Pressable>
+  );
+}
+
+/** Mensagem curta de aviso ou erro. */
+export function Aviso({ texto, erro }: { texto: string; erro?: boolean }) {
+  const c = useCores();
+  return <Texto estilo="legenda" cor={erro ? c.perigo : c.textoSuave} accessibilityLiveRegion="polite">{texto}</Texto>;
+}
+
+export function Vazio({ texto }: { texto: string }) {
+  const c = useCores();
+  return (
+    <View style={{ padding: esp[6], borderRadius: raio.md, backgroundColor: c.superficieFunda, alignItems: 'center' }}>
+      <Texto suave style={{ textAlign: 'center' }}>{texto}</Texto>
+    </View>
+  );
+}

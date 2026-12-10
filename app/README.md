@@ -2,15 +2,24 @@
 
 App Android e iOS em Expo (SDK 58, React Native). Fala direto com o Supabase (`@supabase/supabase-js`): login, funções RPC (SPEC 7.1) e Realtime (SPEC 7.4). Só a chave publishable fica no app ([src/config.ts](src/config.ts)).
 
-## Estado atual: prova de conceito do push (SPEC 15.4)
+## Estrutura
 
-Uma tela só ([App.tsx](App.tsx)): login por e-mail, registro do token de push, botão "Criar evento de teste" (o push chega uns 6 minutos depois) e a lista dos meus eventos com o status gravado no servidor. Os 3 botões da notificação gravam o status sem abrir o app:
+Navegação com Expo Router (rotas em [src/app](src/app)) e o visual do design system "Ponto" (tokens em [src/tema](src/tema)).
 
-- [src/notificacoes.ts](src/notificacoes.ts): canal `readiness`, categoria com os 3 botões, token e `responderAcao`.
-- [src/tarefaNotificacao.ts](src/tarefaNotificacao.ts): tarefa em segundo plano que, no Android, roda o toque no botão com o app fechado. Carregada em [index.ts](index.ts) antes de tudo.
-- A tela mostra os últimos toques: se vieram com o app fechado ou aberto, quanto tempo levaram e se deram certo.
+| Rota | Tela (SPEC 12) |
+| --- | --- |
+| [entrar.tsx](src/app/entrar.tsx) | T1/T2 · Entrar ou criar conta com e-mail (Google vem depois) |
+| [(abas)/index.tsx](src/app/(abas)/index.tsx) | T4 · Eventos: próximos, passados e convites |
+| [(abas)/pessoas.tsx](src/app/(abas)/pessoas.tsx) | T12/T13 · Amigos, pedidos, grupos e convites de grupo |
+| [(abas)/perfil.tsx](src/app/(abas)/perfil.tsx) | T10 · Nome, notificações, sair e excluir conta |
+| [evento/[id].tsx](src/app/evento/[id].tsx) | T7/T8 · Painel: contagem, resumo, RSVP, meu status e a lista em tempo real |
+| [novo-evento.tsx](src/app/novo-evento.tsx) | T5/T6 · Criar evento e convidar grupo ou amigos (modal) |
 
-As telas de verdade (SPEC 12) vêm depois, com Expo Router.
+- As 3 abas são nativas (`expo-router/native-tabs`); o painel e o modal ficam na pilha raiz, por cima das abas.
+- [index.ts](index.ts) carrega a tarefa de notificação ([src/tarefaNotificacao.ts](src/tarefaNotificacao.ts)) antes do router: no Android ela trata os botões do push com o app fechado.
+- [src/notificacoes.ts](src/notificacoes.ts): canal `readiness`, categoria com os 3 botões, token e resposta aos botões. Tocar no corpo da notificação abre o painel do evento.
+- Componentes em [src/componentes](src/componentes); nenhuma cor ou tamanho solto nas telas, tudo vem de [src/tema](src/tema). Claro e escuro seguem o celular.
+- O [.npmrc](.npmrc) liga `legacy-peer-deps`: o expo-router pede um `react-dom` (só para web) que não bate com o `react` do SDK.
 
 ## Gerar o APK de teste (Android)
 

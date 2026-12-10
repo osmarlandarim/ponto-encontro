@@ -1,0 +1,106 @@
+// Raiz: fontes, tema, sessão, notificações e a pilha de telas.
+import { useEffect } from 'react';
+import { AppState, Platform } from 'react-native';
+import { Stack, router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
+import * as SystemUI from 'expo-system-ui';
+import * as Notifications from 'expo-notifications';
+import { useFonts, Figtree_400Regular, Figtree_600SemiBold, Figtree_700Bold } from '@expo-google-fonts/figtree';
+import { ProvedorSessao, useSessao } from '../sessao';
+import { fonte, useCores } from '../tema';
+import {
+  apresentarProntidao, configurarNotificacoes, extrairDadosDoPush, registrarToken, responderAcao,
+} from '../notificacoes';
+
+SplashScreen.preventAutoHideAsync();
+
+export default function Raiz() {
+  const [fontes, erroFontes] = useFonts({ Figtree_400Regular, Figtree_600SemiBold, Figtree_700Bold });
+  const pronto = fontes || !!erroFontes;
+
+  useEffect(() => {
+    configurarNotificacoes();
+  }, []);
+
+  if (!pronto) return null;
+  return (
+    <ProvedorSessao>
+      <Navegacao />
+    </ProvedorSessao>
+  );
+}
+
+function Navegacao() {
+  const sessao = useSessao();
+  const c = useCores();
+  const logado = !!sessao;
+
+  useEffect(() => {
+    SystemUI.setBackgroundColorAsync(c.fundo);
+  }, [c.fundo]);
+
+  useEffect(() => {
+    if (sessao !== undefined) SplashScreen.hideAsync();
+  }, [sessao]);
+
+  // Com login: registra o token de push (silencioso; o Perfil mostra se falhar).
+  useEffect(() => {
+    if (logado) registrarToken().catch(() => undefined);
+  }, [logado]);
+
+  useEffect(() => {
+    if (!logado) return;
+    // Toque na notificação: botão grava o status; corpo abre o painel do evento.
+    const abrir = (r: Notifications.NotificationResponse) => {
+      if (r.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+      const dados = extrairDadosDoPush(r.notification);
+      const evento = typeof dados.event_id === 'string' && dados.event_id ? dados.event_id : null;
+      if (evento) router.push({ pathname: '/evento/[id]', params: { id: evento } });
+    };
+    const ultima = Notifications.getLastNotificationResponse();
+    if (ultima) abrir(ultima);
+
+    const resposta = Notifications.addNotificationResponseReceivedListener((r) => {
+      // Em segundo plano no Android quem trata os botões é a tarefa (src/tarefaNotificacao.ts).
+      if (r.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) {
+        if (Platform.OS === 'android' && AppState.currentState !== 'active') return;
+        responderAcao(r, 'app');
+        return;
+      }
+      abrir(r);
+    });
+    // Push só com dados com o app aberto: mostra a notificação com os botões.
+    const recebida = Notifications.addNotificationReceivedListener((n) => {
+      apresentarProntidao(extrairDadosDoPush(n), 'app');
+    });
+    return () => { resposta.remove(); recebida.remove(); };
+  }, [logado]);
+
+  if (sessao === undefined) return null;
+
+  return (
+    <>
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: c.fundo },
+          headerTintColor: c.destaque,
+          headerTitleStyle: { fontFamily: fonte.semi, color: c.texto },
+          headerShadowVisible: false,
+          headerBackButtonDisplayMode: 'minimal',
+          contentStyle: { backgroundColor: c.fundo },
+        }}
+      >
+        <Stack.Protected guard={logado}>
+          <Stack.Screen name="(abas)" options={{ headerShown: false }} />
+          <Stack.Screen name="evento/[id]" options={{ title: '' }} />
+          <Stack.Screen name="novo-evento" options={{ presentation: 'modal', title: 'Novo evento' }} />
+        </Stack.Protected>
+        <Stack.Protected guard={!logado}>
+          <Stack.Screen name="entrar" options={{ headerShown: false }} />
+        </Stack.Protected>
+      </Stack>
+      <StatusBar style="auto" />
+    </>
+  );
+}

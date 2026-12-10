@@ -1,0 +1,65 @@
+// Datas e horas no fuso do aparelho, em pt-BR e 24 h.
+
+export const hora = (iso: string | Date) =>
+  new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+function mesmoDia(a: Date, b: Date) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+/** "Hoje", "Amanhã", "Ontem" ou "Sábado, 12 dez". */
+export function dia(iso: string | Date, agora = new Date()): string {
+  const d = new Date(iso);
+  const amanha = new Date(agora); amanha.setDate(agora.getDate() + 1);
+  const ontem = new Date(agora); ontem.setDate(agora.getDate() - 1);
+  if (mesmoDia(d, agora)) return 'Hoje';
+  if (mesmoDia(d, amanha)) return 'Amanhã';
+  if (mesmoDia(d, ontem)) return 'Ontem';
+  const semana = d.toLocaleDateString('pt-BR', { weekday: 'long' });
+  const resto = d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' }).replace('.', '');
+  return `${semana[0].toUpperCase()}${semana.slice(1).replace('-feira', '')}, ${resto}`;
+}
+
+/** "agora", "há 3 min", "há 2 h", "há 3 dias". */
+export function ha(iso: string, agora = Date.now()): string {
+  const min = Math.max(0, Math.round((agora - new Date(iso).getTime()) / 60_000));
+  if (min < 1) return 'agora';
+  if (min < 60) return `há ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `há ${h} h`;
+  return `há ${Math.round(h / 24)} dias`;
+}
+
+/** Contagem regressiva "12:30" (mm:ss) ou "2:05:10" (h:mm:ss). */
+export function contagem(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+
+/** Mensagens dos erros ERR_* do banco em português. */
+const ERROS: Record<string, string> = {
+  ERR_INVALID_TIME: 'Escolha um horário daqui a pelo menos 10 minutos.',
+  ERR_INVALID_TRANSITION: 'Esse status não pode ser escolhido agora.',
+  ERR_EVENT_ENDED: 'Este evento já foi encerrado.',
+  ERR_EVENT_CANCELLED: 'Este evento foi cancelado.',
+  ERR_EVENT_PAST: 'Este evento já começou.',
+  ERR_WINDOW_CLOSED: 'O status abre no horário do alerta e fecha quando o evento encerra.',
+  ERR_NOT_PARTICIPANT: 'Você não participa deste evento.',
+  ERR_NOT_CONFIRMED: 'Confirme presença antes de marcar o status.',
+  ERR_INVALID_TITLE: 'Dê um nome ao evento (até 80 caracteres).',
+  ERR_INVALID_LOCATION: 'Confira o local.',
+  ERR_NOT_FRIEND: 'Só dá para convidar amigos.',
+  ERR_TOO_MANY: 'Pessoas demais de uma vez.',
+  ERR_TOO_MANY_REQUESTS: 'Muitas tentativas. Espere um pouco.',
+};
+
+export function mensagemDeErro(e: unknown): string {
+  const texto = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String(e.message) : String(e);
+  const cod = texto.match(/ERR_[A-Z_]+/)?.[0];
+  if (cod && ERROS[cod]) return ERROS[cod];
+  if (/network|fetch/i.test(texto)) return 'Sem conexão. Tente de novo.';
+  return cod ? `Não deu certo (${cod}).` : 'Não deu certo. Tente de novo.';
+}
