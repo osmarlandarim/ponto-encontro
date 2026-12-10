@@ -170,6 +170,27 @@ Deno.test("convite no Android vai só com dados; no iOS, com a categoria invite"
   assertEquals(ios.categoryId, "invite");
 });
 
+Deno.test("aviso do grupo: quem mudou, o resumo e só dados no Android", () => {
+  const e = entrega({
+    kind: "status_update", subject_name: "Bia", subject_status: "on_the_way",
+    counts: { on_the_way: 3, arrived: 1, preparing: 0, cannot_go: 2 },
+    tokens: ["and", "ios"], platforms: ["android", "ios"],
+  });
+  const [and, ios] = montarMensagens(e);
+
+  assertEquals(and.title, undefined);
+  assertEquals(and.data.kind, "status_update");
+  assertEquals(and.data.titulo, "Bia está a caminho");
+  assertEquals(and.data.corpo, "Pedal · 1 no ponto, 3 a caminho, 2 não vão");
+
+  assertEquals(ios.title, "Bia está a caminho");
+  assertEquals(ios.categoryId, undefined);
+
+  const semResumo = montarConteudo(entrega({ kind: "status_update", subject_name: "Bia", subject_status: "cannot_go", counts: {} }));
+  assertEquals(semResumo.title, "Bia não vai mais");
+  assertEquals(semResumo.body, "Pedal");
+});
+
 Deno.test("outros pushes no Android continuam com título (sem botões)", () => {
   const [m] = montarMensagens(entrega({ kind: "event_cancelled", platforms: ["android"] }));
   assertMatch(m.title!, /foi cancelado$/);

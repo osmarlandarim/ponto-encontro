@@ -1,8 +1,8 @@
 // T8 · Painel do evento: contagem, resumo, meu status e a lista em tempo real.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, RefreshControl, View } from 'react-native';
+import { ActivityIndicator, Linking, Pressable, RefreshControl, View } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { MapPin } from 'lucide-react-native';
+import { Bell, BellOff, MapPin } from 'lucide-react-native';
 import { supabase } from '../../supabase';
 import { useMeuId } from '../../sessao';
 import { encerrado, lerEvento, nomeDe, resumo, type Evento, type Participante } from '../../eventos';
@@ -71,6 +71,18 @@ export default function Painel() {
     else carregar();
   }
 
+  // Avisos do grupo deste evento (SPEC 9.1.2): silenciar ou voltar a receber
+  async function trocarSilencio() {
+    if (!evento || !eu_) return;
+    const muted = !eu_.muted;
+    trocarMeu({ muted });   // otimista
+    const { error } = await supabase.rpc('set_event_muted', { p_event: evento.id, p_muted: muted });
+    if (error) {
+      trocarMeu({ muted: !muted });
+      setErro(mensagemDeErro(error));
+    } else setErro('');
+  }
+
   function trocarMeu(p: Partial<Participante>) {
     setEvento((e) => e && {
       ...e, event_participants: e.event_participants.map((x) => (x.user_id === eu ? { ...x, ...p } : x)),
@@ -87,15 +99,24 @@ export default function Painel() {
   const inicio = new Date(evento.starts_at).getTime();
   const fim = encerrado(evento, agora);
   const cancelado = evento.status === 'cancelled';
+  const podeSilenciar = !fim && !!eu_ && (eu_.rsvp === 'confirmed' || eu_.rsvp === 'maybe');
   const janelaAberta = !fim && (agora >= new Date(evento.alert_at).getTime() || !!eu_?.readiness);
 
   return (
     <Tela semTopo refreshControl={<RefreshControl refreshing={carregando} onRefresh={carregar} />}>
-      <Stack.Screen options={{ title: evento.title }} />
+      <Stack.Screen
+        options={{
+          title: evento.title,
+          headerRight: podeSilenciar
+            ? () => <BotaoSino silenciado={!!eu_?.muted} onPress={trocarSilencio} />
+            : undefined,
+        }}
+      />
 
       <Cabecalho evento={evento} agora={agora} />
 
       {erro ? <Aviso texto={erro} erro /> : null}
+      {podeSilenciar && eu_?.muted ? <Aviso texto="Avisos do grupo silenciados neste evento. Toque no sino para voltar a receber." /> : null}
 
       {cancelado ? <Aviso texto="Este evento foi cancelado pelo organizador." erro />
         : fim ? <Aviso texto={`Evento encerrado. O painel fica só para leitura.`} />
@@ -123,6 +144,22 @@ export default function Painel() {
 
       <Participantes evento={evento} agora={agora} eu={eu} />
     </Tela>
+  );
+}
+
+function BotaoSino({ silenciado, onPress }: { silenciado: boolean; onPress: () => void }) {
+  const c = useCores();
+  const Icone = silenciado ? BellOff : Bell;
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={silenciado ? 'Voltar a receber avisos deste evento' : 'Silenciar avisos deste evento'}
+      style={({ pressed }) => ({ width: 48, height: 48, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}
+    >
+      <Icone size={22} color={silenciado ? c.textoSuave : c.destaque} />
+    </Pressable>
   );
 }
 

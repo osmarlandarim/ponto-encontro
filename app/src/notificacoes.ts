@@ -30,17 +30,24 @@ export const ACOES_CONVITE = [
 ] as const;
 const RSVP = new Set<string>(ACOES_CONVITE.map((a) => a.identifier));
 
-/** Como cada tipo de push com botões vira notificação local. */
-const COM_BOTOES: Record<string, { categoria: string; canal: string }> = {
-  readiness: { categoria: CATEGORIA, canal: CANAL },
-  event_invite: { categoria: CATEGORIA_CONVITE, canal: CANAL_CONVITE },
+/** Aviso do grupo: alguém do evento mudou de status (SPEC 9.1.2). Sem botões. */
+export const CANAL_GRUPO = 'group';
+
+/**
+ * Como cada push só com dados vira notificação local. porEvento: uma só
+ * notificação por evento, trocada a cada aviso novo (não empilha).
+ */
+const LOCAIS: Record<string, { categoria?: string; canal: string; prioridade: Notifications.AndroidNotificationPriority; porEvento?: boolean }> = {
+  readiness: { categoria: CATEGORIA, canal: CANAL, prioridade: Notifications.AndroidNotificationPriority.MAX },
+  event_invite: { categoria: CATEGORIA_CONVITE, canal: CANAL_CONVITE, prioridade: Notifications.AndroidNotificationPriority.HIGH },
+  status_update: { canal: CANAL_GRUPO, prioridade: Notifications.AndroidNotificationPriority.DEFAULT, porEvento: true },
 };
 
 export async function configurarNotificacoes(): Promise<void> {
   Notifications.setNotificationHandler({
     handleNotification: async (n) => {
       // Push só com dados (prontidão no Android): não mostra nada aqui;
-      // quem mostra é apresentarComBotoes, com os botões.
+      // quem mostra é apresentarDoPush, com os botões ou no lugar da anterior.
       const semTexto = !n.request.content.title && !n.request.content.body;
       return {
         shouldShowBanner: !semTexto,
@@ -66,6 +73,11 @@ export async function garantirCanalECategoria(): Promise<void> {
       name: 'Convites',
       description: 'Convites para encontros, com os botões Vou, Talvez e Não vou.',
       importance: AndroidImportance.HIGH,
+    });
+    await Notifications.setNotificationChannelAsync(CANAL_GRUPO, {
+      name: 'Avisos do grupo',
+      description: 'Quando alguém do encontro está se preparando, sai, chega ou desiste.',
+      importance: AndroidImportance.DEFAULT,
     });
   }
 
@@ -109,7 +121,7 @@ export async function desregistrarToken(token: string | null = ultimoToken): Pro
 }
 
 // ---------------------------------------------------------------------------
-// Push só com dados (prontidão no Android): mostrar com os botões
+// Push só com dados (Android): mostrar como notificação local
 // ---------------------------------------------------------------------------
 
 /** Converte um valor que pode ser objeto ou JSON em texto num objeto. */
@@ -149,11 +161,12 @@ export function extrairDadosDoPush(entrada: unknown): Record<string, unknown> {
 const jaApresentadas = new Set<string>();
 
 /**
- * Mostra a notificação com botões (prontidão ou convite) a partir de um push
- * só com dados. Não repete o mesmo push (a tarefa e o listener podem receber).
+ * Mostra a notificação de um push só com dados: prontidão e convite com os
+ * botões; aviso do grupo no lugar do anterior do mesmo evento. Não repete o
+ * mesmo push (a tarefa e o listener podem receber).
  */
-export async function apresentarComBotoes(dados: Record<string, unknown>, origem: Origem): Promise<boolean> {
-  const tipo = typeof dados.kind === 'string' ? COM_BOTOES[dados.kind] : undefined;
+export async function apresentarDoPush(dados: Record<string, unknown>, origem: Origem): Promise<boolean> {
+  const tipo = typeof dados.kind === 'string' ? LOCAIS[dados.kind] : undefined;
   if (!tipo || typeof dados.titulo !== 'string') return false;
   const id = typeof dados.id === 'string' ? dados.id : `${dados.event_id}`;
   const chave = `apresentada_${id.replace(/[^A-Za-z0-9._-]/g, '_')}`;
@@ -164,13 +177,14 @@ export async function apresentarComBotoes(dados: Record<string, unknown>, origem
   const inicio = Date.now();
   await garantirCanalECategoria();
   await Notifications.scheduleNotificationAsync({
+    identifier: tipo.porEvento && dados.event_id ? `grupo-${dados.event_id}` : undefined,
     content: {
       title: dados.titulo,
       body: typeof dados.corpo === 'string' ? dados.corpo : '',
       data: { kind: dados.kind as string, event_id: `${dados.event_id ?? ''}` },
       categoryIdentifier: tipo.categoria,
       sound: 'default',
-      priority: tipo.canal === CANAL ? Notifications.AndroidNotificationPriority.MAX : Notifications.AndroidNotificationPriority.HIGH,
+      priority: tipo.prioridade,
     },
     trigger: Platform.OS === 'android' ? { channelId: tipo.canal } : null,
   });
@@ -180,7 +194,7 @@ export async function apresentarComBotoes(dados: Record<string, unknown>, origem
     acao: 'push recebido',
     evento: `${dados.event_id ?? ''}`,
     ms: Date.now() - inicio,
-    resultado: 'mostrado com botões',
+    resultado: tipo.categoria ? 'mostrado com botões' : 'mostrado',
   });
   return true;
 }

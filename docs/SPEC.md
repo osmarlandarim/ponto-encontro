@@ -288,13 +288,23 @@ Quando alguém toca em "Saí atrasado", ou quando quem respondeu depois do prazo
 - **Dados:** `{ event_id, kind: "late_departure", user_id: <quem saiu> }`. O toque abre o painel do evento.
 - Sem botões de ação. Prioridade normal (sem *time-sensitive*).
 
+### 9.1.2 Aviso do grupo (`status_update`, migration 009)
+Quando alguém marca o próprio status (Me preparando, A caminho, No ponto ou Não vou), os outros confirmados e "talvez" do evento recebem um aviso, para não precisarem ficar olhando o painel. Quem marcou "Não vou" não recebe.
+- **Título:** `{nome} está se preparando` / `está a caminho` / `chegou no ponto` / `não vai mais`
+- **Corpo:** `{título do evento} · 1 no ponto, 3 a caminho, 2 se preparando` (resumo dos confirmados na hora do envio; omite os zeros).
+- **Dados:** `{ event_id, kind: "status_update" }`. O toque abre o painel do evento.
+- **Sem spam:** cada pessoa gera no máximo um aviso por status por evento. No envio, descarta o aviso se a pessoa já mudou de status de novo, se existe um mais novo do mesmo evento para quem recebe (vai só o mais novo, com o resumo atual) ou se é o "A caminho" de quem já gerou o "saiu atrasado" (9.1.1).
+- **Android:** vai só com dados; o app mostra no canal `group` ("Avisos do grupo", importância padrão) com o identificador `grupo-{event_id}`. Cada aviso novo substitui o anterior do mesmo evento, em vez de empilhar.
+- **Quem não quer receber:** a chave "Avisos do grupo" no Perfil (`profiles.notify_group_updates`, ligada por padrão) vale para todos os eventos; o sino no painel (`set_event_muted`, coluna `event_participants.muted`) silencia um evento só. Os dois são conferidos de novo no envio.
+- Só mudanças feitas pela própria pessoa (`readiness_source = user`) geram aviso; o timeout (`no_response`) não.
+
 ### 9.2 Tratamento da ação
 - A ação chama `set_readiness` com a sessão guardada no aparelho (SecureStore) e renova o token se precisar.
 - Se falhar (sem rede ou sessão expirada), o app abre direto no painel do evento com a sheet de status aberta.
 - **Plano B** (se a prova de conceito mostrar que ações com o app fechado não funcionam bem no iOS): ações com `opensAppToForeground: true`, ou só o toque na notificação, abrindo o painel.
 
 ### 9.3 Outros pushes do MVP
-Cancelamento do evento (R-12, `event_cancelled`) e mudança de horário (R-16, `event_rescheduled`), os dois para confirmados, "talvez" e convidados sem resposta. "Saiu atrasado" (R-18, `late_departure`), só para confirmados.
+Cancelamento do evento (R-12, `event_cancelled`) e mudança de horário (R-16, `event_rescheduled`), os dois para confirmados, "talvez" e convidados sem resposta. "Saiu atrasado" (R-18, `late_departure`), só para confirmados. Aviso do grupo (`status_update`, 9.1.2), para confirmados e "talvez".
 
 Prioridade normal. Só o convite (`event_invite`) tem botões: **Vou**, **Talvez** e **Não vou** (categoria `invite`, canal Android `invites`), que gravam o RSVP sem abrir o app; no Android ele vai só com dados, como o de prontidão (9.1). Textos montados em `supabase/functions/_shared/mensagens.ts`, no fuso de quem recebe:
 
@@ -369,9 +379,9 @@ O histórico de status e as participações passadas são mantidos, ligados ao p
 | T5 | Criar / editar evento | Título, data e hora, ponto de encontro (nome e link do mapa, ou um pino), antecedência do alerta, prazo para responder, duração estimada (padrão 6 h), encerramento (automático pela duração, padrão, ou manual com limite de 24 h) e política de timeout (padrão: só sinalizar). Durante o pedal, só a duração e o modo de encerramento podem mudar. |
 | T6 | Convidar | Escolher um grupo e/ou amigos (com busca), mais o link, o botão de compartilhar (WhatsApp em destaque) e copiar link. Aparece depois de criar o evento e no painel para o organizador, até o início. |
 | T7 | Convite recebido | Dados do evento e os botões Confirmado, Talvez e Recusado. |
-| T8 | Painel do evento | Cabeçalho (título, horário, contagem regressiva, local com botões de Google Maps e Waze), resumo, lista por status em tempo real (avatar, nome, status, há quanto tempo) e seções "Talvez" e "Fora da contagem". Depois do prazo, botão "Saí atrasado" para quem ainda não está a caminho. Para o organizador, depois do início: "Estender" e "Encerrar evento". Encerrado: só leitura, com o horário de encerramento. |
+| T8 | Painel do evento | Cabeçalho (título, horário, contagem regressiva, local com botões de Google Maps e Waze), resumo, lista por status em tempo real (avatar, nome, status, há quanto tempo) e seções "Talvez" e "Fora da contagem". Sino no cabeçalho para silenciar os avisos do grupo deste evento (9.1.2). Depois do prazo, botão "Saí atrasado" para quem ainda não está a caminho. Para o organizador, depois do início: "Estender" e "Encerrar evento". Encerrado: só leitura, com o horário de encerramento. |
 | T9 | Sheet de status | Os 4 status grandes e "Finalizei" (com campo de km opcional) quando permitido. |
-| T10 | Configurações | Perfil, contas vinculadas, notificações (teste de push), excluir conta e sair. |
+| T10 | Configurações | Perfil, contas vinculadas, notificações (teste de push, chave "Avisos do grupo"), excluir conta e sair. |
 | T11 | Permissão de notificação | Explicação antes do pedido do sistema. |
 | T12 | Amigos | Abas "Amigos" e "Pedidos" (recebidos, com aceitar e recusar, e enviados, com cancelar). "Adicionar": sugestões de quem esteve comigo, buscar por e-mail e compartilhar meu link de amizade. |
 | T13 | Grupos | Lista dos meus grupos e convites. No grupo: membros com papéis, "Convidar amigos", link do grupo (owner e admin), sair, e ações de owner e admin conforme R-22. |

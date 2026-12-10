@@ -1,7 +1,7 @@
 // Componentes base do padrão visual (design system "Ponto").
 import type { ReactNode } from 'react';
 import {
-  ActivityIndicator, Image, Pressable, ScrollView, Text, TextInput, View,
+  ActivityIndicator, Image, Pressable, ScrollView, Switch, Text, TextInput, View,
   type PressableProps, type ScrollViewProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle,
   type ViewStyle,
 } from 'react-native';
@@ -263,5 +263,37 @@ export function Vazio({ texto }: { texto: string }) {
     <View style={{ padding: esp[6], borderRadius: raio.md, backgroundColor: c.superficieFunda, alignItems: 'center' }}>
       <Texto suave style={{ textAlign: 'center' }}>{texto}</Texto>
     </View>
+  );
+}
+
+/** Chave liga/desliga com rótulo e explicação. A linha toda é tocável (48 px no mínimo). */
+export function Chave({
+  rotulo, descricao, valor, onTrocar, desabilitada,
+}: {
+  rotulo: string; descricao?: string; valor: boolean; onTrocar: (v: boolean) => void; desabilitada?: boolean;
+}) {
+  const c = useCores();
+  return (
+    <Pressable
+      disabled={desabilitada}
+      onPress={() => onTrocar(!valor)}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: valor, disabled: desabilitada }}
+      accessibilityLabel={rotulo}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: esp[3], minHeight: tamanho.toqueMin, opacity: desabilitada ? 0.5 : 1 }}
+    >
+      <View style={{ flex: 1 }}>
+        <Texto estilo="subtitulo">{rotulo}</Texto>
+        {descricao ? <Texto estilo="legenda" suave>{descricao}</Texto> : null}
+      </View>
+      <Switch
+        value={valor}
+        onValueChange={onTrocar}
+        disabled={desabilitada}
+        trackColor={{ false: c.bordaForte, true: c.destaque }}
+        thumbColor={c.superficie}
+        importantForAccessibility="no-hide-descendants"
+      />
+    </Pressable>
   );
 }

@@ -10,7 +10,7 @@ import { useFonts, Figtree_400Regular, Figtree_600SemiBold, Figtree_700Bold } fr
 import { ProvedorSessao, useSessao } from '../sessao';
 import { fonte, useCores } from '../tema';
 import {
-  apresentarComBotoes, configurarNotificacoes, extrairDadosDoPush, registrarToken, responderAcao,
+  apresentarDoPush, configurarNotificacoes, extrairDadosDoPush, registrarToken, responderAcao,
 } from '../notificacoes';
 
 SplashScreen.preventAutoHideAsync();
@@ -70,9 +70,9 @@ function Navegacao() {
       }
       abrir(r);
     });
-    // Push só com dados com o app aberto: mostra a notificação com os botões.
+    // Push só com dados com o app aberto: mostra a notificação (com botões, se tiver).
     const recebida = Notifications.addNotificationReceivedListener((n) => {
-      apresentarComBotoes(extrairDadosDoPush(n), 'app');
+      apresentarDoPush(extrairDadosDoPush(n), 'app');
     });
     return () => { resposta.remove(); recebida.remove(); };
   }, [logado]);

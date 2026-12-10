@@ -8,7 +8,7 @@ import { supabase } from '../../supabase';
 import { useSessao } from '../../sessao';
 import { mensagemDeErro } from '../../formato';
 import { desregistrarToken, registrarToken } from '../../notificacoes';
-import { Aviso, Avatar, Botao, Campo, Secao, Tela, Texto } from '../../componentes/ui';
+import { Aviso, Avatar, Botao, Campo, Chave, Secao, Tela, Texto } from '../../componentes/ui';
 import { esp } from '../../tema';
 
 export default function Perfil() {
@@ -18,10 +18,15 @@ export default function Perfil() {
   const [nomeSalvo, setNomeSalvo] = useState('');
   const [msg, setMsg] = useState<{ texto: string; erro?: boolean } | null>(null);
   const [push, setPush] = useState<'ok' | 'negado' | 'erro' | '...'>('...');
+  const [avisosGrupo, setAvisosGrupo] = useState(true);
 
   const carregar = useCallback(async () => {
-    const { data } = await supabase.from('profiles').select('display_name').eq('id', id).single();
-    if (data) { setNome(data.display_name); setNomeSalvo(data.display_name); }
+    const { data } = await supabase.from('profiles').select('display_name, notify_group_updates').eq('id', id).single();
+    if (data) {
+      setNome(data.display_name);
+      setNomeSalvo(data.display_name);
+      setAvisosGrupo(data.notify_group_updates);
+    }
     const { status } = await Notifications.getPermissionsAsync();
     setPush(status === 'granted' ? 'ok' : 'negado');
   }, [id]);
@@ -32,6 +37,15 @@ export default function Perfil() {
     const { error } = await supabase.from('profiles').update({ display_name: nome.trim() }).eq('id', id);
     if (error) setMsg({ texto: mensagemDeErro(error), erro: true });
     else { setNomeSalvo(nome.trim()); setMsg({ texto: 'Nome salvo.' }); }
+  }
+
+  async function trocarAvisosGrupo(v: boolean) {
+    setAvisosGrupo(v);   // otimista
+    const { error } = await supabase.from('profiles').update({ notify_group_updates: v }).eq('id', id);
+    if (error) {
+      setAvisosGrupo(!v);
+      setMsg({ texto: mensagemDeErro(error), erro: true });
+    }
   }
 
   async function ativarPush() {
@@ -87,6 +101,12 @@ export default function Perfil() {
           : push === 'erro' ? 'Não deu para ativar neste aparelho.' : ' '}
       </Texto>
       {push !== 'ok' ? <Botao titulo="Ativar notificações" Icone={Bell} onPress={ativarPush} /> : null}
+      <Chave
+        rotulo="Avisos do grupo"
+        descricao="Saber quando alguém do encontro se prepara, sai, chega ou desiste. Dá para silenciar um evento só no painel dele."
+        valor={avisosGrupo}
+        onTrocar={trocarAvisosGrupo}
+      />
 
       {msg ? <Aviso texto={msg.texto} erro={msg.erro} /> : null}
 

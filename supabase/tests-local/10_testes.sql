@@ -105,9 +105,13 @@ select pg_temp.ok((select apply_timeout((select v::uuid from ctx where k='e1'))=
 select finish_job((select v::uuid from ctx where k='e1'),'timeout');
 select pg_temp.ok((select bool_and(state='done') from event_jobs), 'jobs done');
 select pg_temp.ok((select count(*)=1 from push_deliveries where kind='late_departure' and user_id='00000000-0000-0000-0000-00000000000a' and subject_user_id='00000000-0000-0000-0000-00000000000b'), 'R-18: B confirmou tarde e saiu -> A avisado');
-select pg_temp.ok((select count(*)=3 and count(subject_name)=1 and count(*) filter (where platforms = '{ios}')=1 and count(*) filter (where platforms = '{android}')=2 from claim_push_batch(100) where array_length(tokens,1)=1 and array_length(platforms,1)=1), 'claim_push_batch com tokens, plataformas e nome');
+-- prontidão de A e B, "saiu atrasado" de B para A e o aviso de grupo "B chegou" (o "A caminho" e o "Me preparando" ficaram velhos)
+select pg_temp.ok((select count(*)=4 and count(subject_name)=2 and count(*) filter (where platforms = '{ios}')=1 and count(*) filter (where platforms = '{android}')=3
+                     and count(*) filter (where kind='status_update' and subject_status='arrived' and counts->>'arrived'='1')=1
+                   from claim_push_batch(100) where array_length(tokens,1)=1 and array_length(platforms,1)=1), 'claim_push_batch com tokens, plataformas, nome e aviso do grupo');
 select complete_push(id, '[{"token":"t","ticket_id":"x"}]') from push_deliveries where state='sending';
-select pg_temp.ok((select bool_and(state='sent') from push_deliveries), 'pushes enviados');
+select pg_temp.ok((select bool_and(state='sent') from push_deliveries where kind <> 'status_update'), 'pushes enviados');
+select pg_temp.ok((select count(*)=2 and bool_and(state='skipped' and last_error='superseded') from push_deliveries where kind='status_update' and state <> 'sent'), 'avisos velhos do grupo descartados');
 select pg_temp.expect_err($$update event_status_log set source='user'$$, 'ERR_IMMUTABLE');
 reset role;
 
@@ -404,6 +408,54 @@ reset role;
 select pg_temp.ok((select state='skipped' and last_error='answered' from push_deliveries where kind='event_invite' and user_id='00000000-0000-0000-0000-00000000000d'), 'convite respondido não é enviado');
 select pg_temp.ok((select state='skipped' and last_error='answered' from push_deliveries where kind='friend_request' and user_id='00000000-0000-0000-0000-00000000000d'), 'pedido aceito não é enviado');
 select pg_temp.ok((select bool_and(state='skipped' and last_error='answered') from push_deliveries where kind='group_invite'), 'convites de grupo respondidos não são enviados');
+
+-- ===== Avisos do grupo (SPEC 9.1.2) =====
+update events set starts_at = now()+interval '20 min' where id=(select v::uuid from ctx where k='e6');  -- janela do alerta aberta
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select set_rsvp((select v::uuid from ctx where k='e6'), 'maybe');
+select register_push_token('ExponentPushToken[cccccccccc]','android');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select register_push_token('ExponentPushToken[dddddddddd]','android');
+select set_readiness((select v::uuid from ctx where k='e6'), 'preparing');
+reset role;
+select pg_temp.ok((select count(*)=2 and bool_and(subject_user_id='00000000-0000-0000-0000-00000000000d' and subject_status='preparing')
+                     and bool_or(user_id='00000000-0000-0000-0000-00000000000a') and bool_or(user_id='00000000-0000-0000-0000-00000000000c')
+                     from push_deliveries where event_id=(select v::uuid from ctx where k='e6') and kind='status_update'), 'D se preparando: avisa A (confirmado) e C (talvez)');
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select pg_temp.expect_err($$select set_event_muted((select v::uuid from ctx where k='e1'), true)$$, 'ERR_NOT_PARTICIPANT');
+select set_event_muted((select v::uuid from ctx where k='e6'), true);
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select set_readiness((select v::uuid from ctx where k='e6'), 'on_the_way');
+select set_readiness((select v::uuid from ctx where k='e6'), 'preparing');   -- voltou: não repete o aviso
+reset role;
+select pg_temp.ok((select count(*)=1 and bool_and(user_id='00000000-0000-0000-0000-00000000000a') from push_deliveries where event_id=(select v::uuid from ctx where k='e6') and kind='status_update' and subject_status='on_the_way'), 'C silenciou o evento: A ganha o aviso, C não');
+select pg_temp.ok((select count(*)=3 from push_deliveries where event_id=(select v::uuid from ctx where k='e6') and kind='status_update'), 'mesmo status não repete o aviso');
+
+set role service_role;
+create temp table avisos as select * from claim_push_batch(100) where kind='status_update';
+reset role;
+select pg_temp.ok((select count(*)=1 and bool_and(user_id='00000000-0000-0000-0000-00000000000a' and subject_status='preparing'
+                     and subject_name is not null and counts->>'preparing'='1') from avisos), 'envia só o aviso atual para A, com o resumo');
+select pg_temp.ok((select state='skipped' and last_error='superseded' from push_deliveries where event_id=(select v::uuid from ctx where k='e6') and kind='status_update' and subject_status='on_the_way'), 'aviso desatualizado descartado');
+select pg_temp.ok((select state='skipped' and last_error='muted' from push_deliveries where event_id=(select v::uuid from ctx where k='e6') and kind='status_update' and user_id='00000000-0000-0000-0000-00000000000c'), 'evento silenciado: aviso descartado');
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+set role authenticated;
+update profiles set notify_group_updates = false where id = auth.uid();
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.expect_err($$update event_participants set muted = true$$, '%permission denied%');
+select set_readiness((select v::uuid from ctx where k='e6'), 'arrived');
+reset role;
+select pg_temp.ok((select count(*)=0 from push_deliveries where event_id=(select v::uuid from ctx where k='e6') and kind='status_update' and subject_status='arrived'), 'A desligou os avisos no perfil e C silenciou: ninguém avisado');
 
 -- ===== Exclusão de conta: posse do grupo passa adiante =====
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);

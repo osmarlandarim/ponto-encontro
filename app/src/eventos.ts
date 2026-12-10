@@ -7,6 +7,7 @@ export interface Participante {
   rsvp: Rsvp;
   readiness: Prontidao | null;
   readiness_updated_at: string | null;
+  muted: boolean;             // silenciou os avisos do grupo deste evento
   profiles: { display_name: string; avatar_url: string | null } | null;
 }
 
@@ -28,7 +29,7 @@ export interface Evento {
 
 const CAMPOS = `id, organizer_id, title, description, starts_at, ends_at, alert_at, timeout_at,
   location_name, latitude, longitude, status,
-  event_participants(user_id, rsvp, readiness, readiness_updated_at, profiles(display_name, avatar_url))`;
+  event_participants(user_id, rsvp, readiness, readiness_updated_at, muted, profiles(display_name, avatar_url))`;
 
 /** Eventos de que participo, dos últimos 30 dias em diante. */
 export async function listarEventos(): Promise<Evento[]> {

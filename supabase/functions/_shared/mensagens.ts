@@ -8,7 +8,8 @@ export type PushKind =
   | "late_departure"
   | "event_invite"
   | "friend_request"
-  | "group_invite";
+  | "group_invite"
+  | "status_update";
 
 /** Uma linha devolvida por claim_push_batch. */
 export interface Entrega {
@@ -25,6 +26,8 @@ export interface Entrega {
   subject_name: string | null;
   group_id: string | null;
   group_name: string | null;
+  subject_status?: string | null;           // status_update: o status de quem mudou
+  counts?: Record<string, number> | null;   // status_update: confirmados por status
 }
 
 /** Mensagem no formato da API do Expo (sem o campo `to`). */
@@ -75,6 +78,25 @@ export function dia(iso: string, tz: string): string {
   }).format(new Date(iso));
 }
 
+/** O que o aviso do grupo diz de quem mudou de status. */
+const FRASE_STATUS: Record<string, string> = {
+  preparing: "está se preparando",
+  on_the_way: "está a caminho",
+  arrived: "chegou no ponto",
+  cannot_go: "não vai mais",
+};
+
+/** "1 no ponto, 3 a caminho, 2 se preparando" (só os confirmados). */
+export function resumoDoGrupo(counts: Record<string, number> | null | undefined): string {
+  const c = counts ?? {};
+  const partes: string[] = [];
+  if (c.arrived) partes.push(`${c.arrived} no ponto`);
+  if (c.on_the_way) partes.push(`${c.on_the_way} a caminho`);
+  if (c.preparing) partes.push(`${c.preparing} se preparando`);
+  if (c.cannot_go) partes.push(c.cannot_go === 1 ? "1 não vai" : `${c.cannot_go} não vão`);
+  return partes.join(", ");
+}
+
 /** Conteúdo do push de uma entrega. `agora` permite testar o texto pós-prazo. */
 export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
   const tz = e.timezone;
@@ -105,6 +127,16 @@ export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
         data: { kind: e.kind, event_id: e.event_id! },
         sound: "default",
       };
+    case "status_update": {
+      const resumo = resumoDoGrupo(e.counts);
+      return {
+        title: `${quem} ${FRASE_STATUS[e.subject_status ?? ""] ?? "atualizou o status"}`,
+        body: resumo ? `${titulo} · ${resumo}` : titulo,
+        data: { kind: e.kind, event_id: e.event_id! },
+        sound: "default",
+        channelId: "group",
+      };
+    }
     case "event_cancelled":
       return {
         title: `${titulo} foi cancelado`,
@@ -148,15 +180,19 @@ export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
   }
 }
 
-/** Pushes com botões de resposta: no Android vão só com dados (ver soDados). */
-const COM_BOTOES = new Set<Entrega["kind"]>(["readiness", "event_invite"]);
+/**
+ * No Android vão só com dados (ver soDados): prontidão e convite, para ter os
+ * botões; aviso do grupo, para o app trocar a notificação anterior do mesmo
+ * evento em vez de empilhar uma nova a cada mudança.
+ */
+const SO_DADOS_NO_ANDROID = new Set<Entrega["kind"]>(["readiness", "event_invite", "status_update"]);
 
 /**
- * Prontidão e convite no Android vão só com dados. Com título/corpo o Expo envia uma
+ * Prontidão, convite e aviso do grupo no Android vão só com dados. Com título/corpo o Expo envia uma
  * "notification message" do FCM: com o app fechado o próprio Android desenha
  * a notificação e ignora a categoria, e os botões não aparecem. Só com
  * dados, a tarefa do app recebe o push e mostra a notificação com os botões
- * (app/src/notificacoes.ts, apresentarProntidao). Título e corpo vão em
+ * (app/src/notificacoes.ts, apresentarDoPush). Título e corpo vão em
  * "titulo"/"corpo" (não "title"/"body"), para o expo-notifications não
  * apresentar sozinho uma notificação sem botões.
  */
@@ -172,7 +208,7 @@ function soDados(e: Entrega, c: Conteudo, to: string): MensagemExpo {
 export function montarMensagens(e: Entrega, agora: Date = new Date()): MensagemExpo[] {
   const conteudo = montarConteudo(e, agora);
   return e.tokens.map((to, i) =>
-    COM_BOTOES.has(e.kind) && e.platforms?.[i] === "android"
+    SO_DADOS_NO_ANDROID.has(e.kind) && e.platforms?.[i] === "android"
       ? soDados(e, conteudo, to)
       : { to, ...conteudo }
   );
