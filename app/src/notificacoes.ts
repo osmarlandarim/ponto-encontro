@@ -1,5 +1,6 @@
-// Push: canal, categoria com os 4 botões, token e resposta aos botões (SPEC 9).
+// Push: canal, categoria com os 3 botões, token e resposta aos botões (SPEC 9).
 import * as Notifications from 'expo-notifications';
+import { AndroidImportance } from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
@@ -9,11 +10,12 @@ import { supabase } from './supabase';
 export const CANAL = 'readiness';
 export const CATEGORIA = 'readiness';   // sem ":" nem "-" (exigência do expo-notifications)
 
-/** Os 4 botões do push de prontidão. O identifier é o status enviado ao banco. */
+/** Os 3 botões do push de prontidão. O identifier é o status enviado ao banco. */
+// O Android mostra no máximo 3 botões por notificação. "No ponto" fica só no app:
+// quem chegou costuma estar com o celular na mão.
 export const ACOES = [
   { identifier: 'preparing', buttonTitle: 'Me preparando' },
   { identifier: 'on_the_way', buttonTitle: 'A caminho' },
-  { identifier: 'arrived', buttonTitle: 'No ponto' },
   { identifier: 'cannot_go', buttonTitle: 'Não vou' },
 ] as const;
 const STATUS = new Set<string>(ACOES.map((a) => a.identifier));
@@ -41,7 +43,7 @@ export async function garantirCanalECategoria(): Promise<void> {
     await Notifications.setNotificationChannelAsync(CANAL, {
       name: 'Status do encontro',
       description: 'Pergunta como você está antes do encontro, com botões de resposta.',
-      importance: Notifications.AndroidImportance.MAX,
+      importance: AndroidImportance.MAX,
       vibrationPattern: [0, 250, 150, 250],
     });
   }
@@ -125,7 +127,7 @@ export function extrairDadosDoPush(entrada: unknown): Record<string, unknown> {
 const jaApresentadas = new Set<string>();
 
 /**
- * Mostra a notificação de prontidão com os 4 botões a partir de um push só
+ * Mostra a notificação de prontidão com os 3 botões a partir de um push só
  * com dados. Não repete o mesmo push (a tarefa e o listener podem receber).
  */
 export async function apresentarProntidao(dados: Record<string, unknown>, origem: Origem): Promise<boolean> {
@@ -211,7 +213,7 @@ export async function lerRegistro(): Promise<Registro[]> {
 }
 
 /**
- * Trata o toque num dos 4 botões: grava o status no banco sem abrir o app.
+ * Trata o toque num dos 3 botões: grava o status no banco sem abrir o app.
  * Se falhar (sem rede, sessão expirada), mostra um aviso que abre o app
  * (SPEC 9.2). Devolve true se tratou uma ação de prontidão.
  */

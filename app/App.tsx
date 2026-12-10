@@ -1,5 +1,5 @@
 // Prova de conceito do push (SPEC 15.4): login, token, evento de teste e os
-// 4 botões da notificação gravando o status sem abrir o app.
+// 3 botões da notificação gravando o status sem abrir o app.
 // As telas de verdade (seção 12) vêm depois, com Expo Router.
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';

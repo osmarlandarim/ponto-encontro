@@ -1,5 +1,5 @@
 // Tarefa em segundo plano (Android), rodando mesmo com o app fechado:
-//   - push só com dados (prontidão): mostra a notificação com os 4 botões;
+//   - push só com dados (prontidão): mostra a notificação com os 3 botões;
 //   - toque num botão: grava o status no banco sem abrir o app.
 // Precisa ser definida no escopo do módulo, carregado cedo (index.ts).
 import * as TaskManager from 'expo-task-manager';

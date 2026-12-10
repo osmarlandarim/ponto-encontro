@@ -4,9 +4,9 @@ App Android e iOS em Expo (SDK 58, React Native). Fala direto com o Supabase (`@
 
 ## Estado atual: prova de conceito do push (SPEC 15.4)
 
-Uma tela só ([App.tsx](App.tsx)): login por e-mail, registro do token de push, botão "Criar evento de teste" (o push chega uns 6 minutos depois) e a lista dos meus eventos com o status gravado no servidor. Os 4 botões da notificação gravam o status sem abrir o app:
+Uma tela só ([App.tsx](App.tsx)): login por e-mail, registro do token de push, botão "Criar evento de teste" (o push chega uns 6 minutos depois) e a lista dos meus eventos com o status gravado no servidor. Os 3 botões da notificação gravam o status sem abrir o app:
 
-- [src/notificacoes.ts](src/notificacoes.ts): canal `readiness`, categoria com os 4 botões, token e `responderAcao`.
+- [src/notificacoes.ts](src/notificacoes.ts): canal `readiness`, categoria com os 3 botões, token e `responderAcao`.
 - [src/tarefaNotificacao.ts](src/tarefaNotificacao.ts): tarefa em segundo plano que, no Android, roda o toque no botão com o app fechado. Carregada em [index.ts](index.ts) antes de tudo.
 - A tela mostra os últimos toques: se vieram com o app fechado ou aberto, quanto tempo levaram e se deram certo.
 

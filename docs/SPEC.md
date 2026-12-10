@@ -274,9 +274,9 @@ O alerta e o timeout só mexem no banco. O envio fica todo na fila `push_deliver
 ### 9.1 Push de prontidão
 - **Título:** `{título do evento} às {HH:mm}`
 - **Corpo:** `Como você está? Responda até {HH:mm do timeout}.`
-- **Categoria:** `readiness`, com 4 ações: **Me preparando**, **A caminho**, **No ponto**, **Não vou**.
+- **Categoria:** `readiness`, com 3 ações: **Me preparando**, **A caminho**, **Não vou**. O Android mostra no máximo 3 botões; **No ponto** fica no app, que abre ao tocar no corpo da notificação.
 - **Dados:** `{ event_id, kind: "readiness" }`
-- **Android:** canal `readiness` com importância alta, e envio com `priority: high`.
+- **Android:** canal `readiness` com importância alta, e envio com `priority: high`. O push vai só com dados (título e corpo dentro de `data`), e o app monta a notificação local com a categoria. Um push com título seria desenhado pelo sistema com o app fechado, sem os botões.
 - **iOS:** `interruptionLevel: time-sensitive`, que exige a capacidade *Time Sensitive Notifications* no App ID.
 
 Para quem confirmou depois do timeout (R-08), o corpo não cita o prazo: `Como você está?`.
@@ -444,7 +444,7 @@ Referência visual: o protótipo HTML do painel.
 ### 15.4 Prova de conceito em aparelho real (antes de tudo)
 Matriz: Android (app aberto / em segundo plano / fechado) × iOS (os mesmos três), e iOS com o modo Foco ligado. Em cada caso, verificar:
 - se o push chega no horário;
-- se os 4 botões aparecem;
+- se os 3 botões aparecem;
 - se o toque grava no servidor sem abrir o app;
 - quanto tempo leva.
 
