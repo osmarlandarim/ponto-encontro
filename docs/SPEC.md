@@ -411,6 +411,11 @@ Referência visual: o protótipo HTML do painel.
 
 ### 14.2 Em aberto
 - **P8 — RSVP sem app.** O convidado sem o app pode confirmar pela web (com login) ou precisa instalar? Isso define o tamanho da página web. O banco já suporta os dois caminhos.
+- **P14 — Alerta com mais antecedência (anotado em 10/12/2026).** Num pedal, o ponto de encontro pode ficar a 1 h de casa. O alerta precisa chegar antes de a pessoa sair: ela responde (por exemplo, "Me preparando") e, quando sair, marca "A caminho". Hoje o app oferece 15 min, 30 min e 1 h; o banco aceita de 5 a 180 min (`events_alert_lead_chk`), e o prazo de resposta vai de 5 min até a antecedência. Caminhos a decidir:
+  - mais opções no app (1 h 30, 2 h, 3 h), sem mudar o banco; acima de 3 h, uma migration amplia o limite;
+  - antecedência livre (escolher a hora do alerta ou digitar os minutos);
+  - um segundo aviso, "hora de sair", para quem ainda não marcou "A caminho" (novo tipo de push);
+  - prazo de resposta proporcional, para não marcar "Sem resposta" cedo demais num alerta de 3 h.
 
 ## 15. Plano de testes
 
