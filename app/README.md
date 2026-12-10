@@ -17,7 +17,8 @@ As telas de verdade (SPEC 12) vêm depois, com Expo Router.
 Pré-requisitos (uma vez):
 
 1. `npx eas-cli@latest login` e `npx eas-cli@latest init` nesta pasta (grava o `projectId` no `app.json`).
-2. Firebase: projeto com um app Android `br.com.ponto.app`; baixe o `google-services.json` para esta pasta.
+2. Firebase: projeto com um app Android `br.com.ponto.app`; baixe o `google-services.json` para esta pasta. Ele fica fora do git; para o EAS Build, envie como variável de ambiente do tipo arquivo (o [app.config.ts](app.config.ts) lê dela):
+   `npx eas-cli@latest env:create --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json --visibility secret --environment preview --environment development --environment production`
 3. Firebase → Configurações → Contas de serviço → "Gerar nova chave privada". Envie esse arquivo em expo.dev → projeto → Credentials → Android → FCM V1 service account key. **Não coloque essa chave no repositório.**
 
 Build na nuvem (sem Android Studio):
