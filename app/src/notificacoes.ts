@@ -1,4 +1,4 @@
-// Push: canal, categoria com os 3 botões, token e resposta aos botões (SPEC 9).
+// Push: canais, categorias com botões (status e convite), token e resposta aos botões (SPEC 9).
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
@@ -20,11 +20,27 @@ export const ACOES = [
 ] as const;
 const STATUS = new Set<string>(ACOES.map((a) => a.identifier));
 
+/** Convite para evento: os 3 botões de RSVP. O identifier vira o RSVP (sem o prefixo). */
+export const CANAL_CONVITE = 'invites';
+export const CATEGORIA_CONVITE = 'invite';
+export const ACOES_CONVITE = [
+  { identifier: 'rsvp_confirmed', buttonTitle: 'Vou' },
+  { identifier: 'rsvp_maybe', buttonTitle: 'Talvez' },
+  { identifier: 'rsvp_declined', buttonTitle: 'Não vou' },
+] as const;
+const RSVP = new Set<string>(ACOES_CONVITE.map((a) => a.identifier));
+
+/** Como cada tipo de push com botões vira notificação local. */
+const COM_BOTOES: Record<string, { categoria: string; canal: string }> = {
+  readiness: { categoria: CATEGORIA, canal: CANAL },
+  event_invite: { categoria: CATEGORIA_CONVITE, canal: CANAL_CONVITE },
+};
+
 export async function configurarNotificacoes(): Promise<void> {
   Notifications.setNotificationHandler({
     handleNotification: async (n) => {
       // Push só com dados (prontidão no Android): não mostra nada aqui;
-      // quem mostra é apresentarProntidao, com os botões.
+      // quem mostra é apresentarComBotoes, com os botões.
       const semTexto = !n.request.content.title && !n.request.content.body;
       return {
         shouldShowBanner: !semTexto,
@@ -46,16 +62,17 @@ export async function garantirCanalECategoria(): Promise<void> {
       importance: AndroidImportance.MAX,
       vibrationPattern: [0, 250, 150, 250],
     });
+    await Notifications.setNotificationChannelAsync(CANAL_CONVITE, {
+      name: 'Convites',
+      description: 'Convites para encontros, com os botões Vou, Talvez e Não vou.',
+      importance: AndroidImportance.HIGH,
+    });
   }
 
-  await Notifications.setNotificationCategoryAsync(
-    CATEGORIA,
-    ACOES.map((a) => ({
-      identifier: a.identifier,
-      buttonTitle: a.buttonTitle,
-      options: { opensAppToForeground: false },
-    })),
-  );
+  const botoes = (lista: readonly { identifier: string; buttonTitle: string }[]) =>
+    lista.map((a) => ({ identifier: a.identifier, buttonTitle: a.buttonTitle, options: { opensAppToForeground: false } }));
+  await Notifications.setNotificationCategoryAsync(CATEGORIA, botoes(ACOES));
+  await Notifications.setNotificationCategoryAsync(CATEGORIA_CONVITE, botoes(ACOES_CONVITE));
 }
 
 /** Pede permissão, pega o token do Expo e grava no banco. Devolve o token. */
@@ -132,11 +149,12 @@ export function extrairDadosDoPush(entrada: unknown): Record<string, unknown> {
 const jaApresentadas = new Set<string>();
 
 /**
- * Mostra a notificação de prontidão com os 3 botões a partir de um push só
- * com dados. Não repete o mesmo push (a tarefa e o listener podem receber).
+ * Mostra a notificação com botões (prontidão ou convite) a partir de um push
+ * só com dados. Não repete o mesmo push (a tarefa e o listener podem receber).
  */
-export async function apresentarProntidao(dados: Record<string, unknown>, origem: Origem): Promise<boolean> {
-  if (dados.kind !== 'readiness' || typeof dados.titulo !== 'string') return false;
+export async function apresentarComBotoes(dados: Record<string, unknown>, origem: Origem): Promise<boolean> {
+  const tipo = typeof dados.kind === 'string' ? COM_BOTOES[dados.kind] : undefined;
+  if (!tipo || typeof dados.titulo !== 'string') return false;
   const id = typeof dados.id === 'string' ? dados.id : `${dados.event_id}`;
   const chave = `apresentada_${id.replace(/[^A-Za-z0-9._-]/g, '_')}`;
   if (jaApresentadas.has(id) || (await SecureStore.getItemAsync(chave))) return true;
@@ -149,12 +167,12 @@ export async function apresentarProntidao(dados: Record<string, unknown>, origem
     content: {
       title: dados.titulo,
       body: typeof dados.corpo === 'string' ? dados.corpo : '',
-      data: { kind: 'readiness', event_id: `${dados.event_id ?? ''}` },
-      categoryIdentifier: CATEGORIA,
+      data: { kind: dados.kind as string, event_id: `${dados.event_id ?? ''}` },
+      categoryIdentifier: tipo.categoria,
       sound: 'default',
-      priority: Notifications.AndroidNotificationPriority.MAX,
+      priority: tipo.canal === CANAL ? Notifications.AndroidNotificationPriority.MAX : Notifications.AndroidNotificationPriority.HIGH,
     },
-    trigger: Platform.OS === 'android' ? { channelId: CANAL } : null,
+    trigger: Platform.OS === 'android' ? { channelId: tipo.canal } : null,
   });
   await registrar({
     quando: new Date(inicio).toISOString(),
@@ -227,7 +245,8 @@ export async function responderAcao(
   origem: Origem,
 ): Promise<boolean> {
   const acao = resposta.actionIdentifier;
-  if (!STATUS.has(acao)) return false;
+  const convite = RSVP.has(acao);
+  if (!STATUS.has(acao) && !convite) return false;
 
   const inicio = Date.now();
   const dados = dadosDaNotificacao(resposta.notification);
@@ -238,16 +257,18 @@ export async function responderAcao(
     if (!evento) throw new Error('push sem event_id');
     const { data: sessao } = await supabase.auth.getSession();
     if (!sessao.session) throw new Error('sem sessão');
-    const { error } = await supabase.rpc('set_readiness', { p_event: evento, p_status: acao });
+    const { error } = convite
+      ? await supabase.rpc('set_rsvp', { p_event: evento, p_rsvp: acao.replace('rsvp_', '') })
+      : await supabase.rpc('set_readiness', { p_event: evento, p_status: acao });
     if (error) throw new Error(error.message);
     await Notifications.dismissNotificationAsync(resposta.notification.request.identifier);
   } catch (e) {
     resultado = e instanceof Error ? e.message : String(e);
     await Notifications.scheduleNotificationAsync({
       content: {
-        title: 'Não deu para enviar seu status',
-        body: 'Toque para abrir o app e marcar de novo.',
-        data: { kind: 'readiness_retry', event_id: evento },
+        title: convite ? 'Não deu para enviar sua resposta' : 'Não deu para enviar seu status',
+        body: 'Toque para abrir o app e responder de novo.',
+        data: { kind: convite ? 'invite_retry' : 'readiness_retry', event_id: evento },
       },
       trigger: Platform.OS === 'android' ? { channelId: CANAL } : null,
     });

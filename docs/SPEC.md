@@ -296,13 +296,13 @@ Quando alguém toca em "Saí atrasado", ou quando quem respondeu depois do prazo
 ### 9.3 Outros pushes do MVP
 Cancelamento do evento (R-12, `event_cancelled`) e mudança de horário (R-16, `event_rescheduled`), os dois para confirmados, "talvez" e convidados sem resposta. "Saiu atrasado" (R-18, `late_departure`), só para confirmados.
 
-Prioridade normal, sem botões de ação. Textos montados em `supabase/functions/_shared/mensagens.ts`, no fuso de quem recebe:
+Prioridade normal. Só o convite (`event_invite`) tem botões: **Vou**, **Talvez** e **Não vou** (categoria `invite`, canal Android `invites`), que gravam o RSVP sem abrir o app; no Android ele vai só com dados, como o de prontidão (9.1). Textos montados em `supabase/functions/_shared/mensagens.ts`, no fuso de quem recebe:
 
 | `kind` | Título | Corpo | Dados (o toque abre) |
 |---|---|---|---|
 | `event_cancelled` | `{título do evento} foi cancelado` | `O encontro de {dia} às {HH:mm} não vai mais acontecer.` | `{ event_id, kind }`: painel do evento (T8) |
 | `event_rescheduled` | `{título do evento}: novo horário` | `Agora é {dia} às {HH:mm}.` | `{ event_id, kind }`: painel do evento (T8) |
-| `event_invite` | `{quem convidou} convidou você` | `{título do evento}, {dia} às {HH:mm}. Você vai?` | `{ event_id, kind }`: tela de convite (T7) |
+| `event_invite` | `{quem convidou} convidou você` | `{título do evento}, {dia} às {HH:mm}. Você vai?` | `{ event_id, kind }`: painel do evento, com a resposta ao convite (T7/T8) |
 | `friend_request` | `{nome} quer ser seu amigo` | `Aceite para convidar um ao outro para os encontros.` | `{ kind }`: aba Pedidos da tela Amigos (T12) |
 | `group_invite` | `{quem convidou} chamou você para um grupo` | `{nome do grupo}` | `{ kind, group_id }`: tela do grupo (T13) |
 

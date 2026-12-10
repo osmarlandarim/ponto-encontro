@@ -1,10 +1,10 @@
 // Tarefa em segundo plano (Android), rodando mesmo com o app fechado:
-//   - push só com dados (prontidão): mostra a notificação com os 3 botões;
-//   - toque num botão: grava o status no banco sem abrir o app.
+//   - push só com dados (prontidão ou convite): mostra a notificação com os botões;
+//   - toque num botão: grava o status ou o RSVP no banco sem abrir o app.
 // Precisa ser definida no escopo do módulo, carregado cedo (index.ts).
 import * as TaskManager from 'expo-task-manager';
 import * as Notifications from 'expo-notifications';
-import { apresentarProntidao, extrairDadosDoPush, responderAcao } from './notificacoes';
+import { apresentarComBotoes, extrairDadosDoPush, responderAcao } from './notificacoes';
 
 export const TAREFA_NOTIFICACAO = 'ponto-resposta-notificacao';
 
@@ -13,7 +13,7 @@ TaskManager.defineTask(TAREFA_NOTIFICACAO, async ({ data, error }) => {
   if ('actionIdentifier' in data) {
     await responderAcao(data as unknown as Notifications.NotificationResponse, 'tarefa');
   } else {
-    await apresentarProntidao(extrairDadosDoPush(data), 'tarefa');
+    await apresentarComBotoes(extrairDadosDoPush(data), 'tarefa');
   }
 });
 

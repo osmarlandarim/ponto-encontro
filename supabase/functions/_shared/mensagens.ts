@@ -125,6 +125,7 @@ export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
         body: `${titulo}, ${dia(e.starts_at!, tz)} às ${hora(e.starts_at!, tz)}. Você vai?`,
         data: { kind: e.kind, event_id: e.event_id! },
         sound: "default",
+        categoryId: "invite",           // botões Vou, Talvez e Não vou (app/src/notificacoes.ts)
       };
     case "friend_request":
       return {
@@ -147,8 +148,11 @@ export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
   }
 }
 
+/** Pushes com botões de resposta: no Android vão só com dados (ver soDados). */
+const COM_BOTOES = new Set<Entrega["kind"]>(["readiness", "event_invite"]);
+
 /**
- * Prontidão no Android vai só com dados. Com título/corpo o Expo envia uma
+ * Prontidão e convite no Android vão só com dados. Com título/corpo o Expo envia uma
  * "notification message" do FCM: com o app fechado o próprio Android desenha
  * a notificação e ignora a categoria, e os botões não aparecem. Só com
  * dados, a tarefa do app recebe o push e mostra a notificação com os botões
@@ -168,7 +172,7 @@ function soDados(e: Entrega, c: Conteudo, to: string): MensagemExpo {
 export function montarMensagens(e: Entrega, agora: Date = new Date()): MensagemExpo[] {
   const conteudo = montarConteudo(e, agora);
   return e.tokens.map((to, i) =>
-    e.kind === "readiness" && e.platforms?.[i] === "android"
+    COM_BOTOES.has(e.kind) && e.platforms?.[i] === "android"
       ? soDados(e, conteudo, to)
       : { to, ...conteudo }
   );

@@ -10,7 +10,7 @@ import { useFonts, Figtree_400Regular, Figtree_600SemiBold, Figtree_700Bold } fr
 import { ProvedorSessao, useSessao } from '../sessao';
 import { fonte, useCores } from '../tema';
 import {
-  apresentarProntidao, configurarNotificacoes, extrairDadosDoPush, registrarToken, responderAcao,
+  apresentarComBotoes, configurarNotificacoes, extrairDadosDoPush, registrarToken, responderAcao,
 } from '../notificacoes';
 
 SplashScreen.preventAutoHideAsync();
@@ -72,7 +72,7 @@ function Navegacao() {
     });
     // Push só com dados com o app aberto: mostra a notificação com os botões.
     const recebida = Notifications.addNotificationReceivedListener((n) => {
-      apresentarProntidao(extrairDadosDoPush(n), 'app');
+      apresentarComBotoes(extrairDadosDoPush(n), 'app');
     });
     return () => { resposta.remove(); recebida.remove(); };
   }, [logado]);

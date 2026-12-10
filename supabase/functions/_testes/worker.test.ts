@@ -154,6 +154,22 @@ Deno.test("prontidão no Android vai só com dados; no iOS, com título e catego
   assertEquals(ios.categoryId, "readiness");
 });
 
+Deno.test("convite no Android vai só com dados; no iOS, com a categoria invite", () => {
+  const e = entrega({
+    kind: "event_invite", subject_name: "Ana", tokens: ["and", "ios"], platforms: ["android", "ios"],
+  });
+  const [and, ios] = montarMensagens(e);
+
+  assertEquals(and.title, undefined);
+  assertEquals(and.categoryId, undefined);
+  assertEquals(and.data.kind, "event_invite");
+  assertEquals(and.data.titulo, "Ana convidou você");
+  assertMatch(and.data.corpo, /^Pedal, .+ às 07:30\. Você vai\?$/);
+
+  assertEquals(ios.title, "Ana convidou você");
+  assertEquals(ios.categoryId, "invite");
+});
+
 Deno.test("outros pushes no Android continuam com título (sem botões)", () => {
   const [m] = montarMensagens(entrega({ kind: "event_cancelled", platforms: ["android"] }));
   assertMatch(m.title!, /foi cancelado$/);
