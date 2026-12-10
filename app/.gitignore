@@ -41,6 +41,7 @@ yarn-error.*
 /android
 
 # Chave de conta de serviço do Firebase (FCM V1): vai só para o EAS, nunca para o git.
-# O google-services.json (configuração do app, não é segredo) é versionado.
+# O google-services.json também fica fora (.gitignore da raiz): no EAS ele vem da
+# variável de ambiente GOOGLE_SERVICES_JSON (veja app.config.ts).
 *firebase-adminsdk*.json
 *service-account*.json

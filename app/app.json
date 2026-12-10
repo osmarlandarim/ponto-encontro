@@ -13,7 +13,6 @@
     },
     "android": {
       "package": "br.com.ponto.app",
-      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -34,6 +33,12 @@
           "color": "#1f5f8b"
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "44adc71f-73b8-4576-bb4b-360c81523ccc"
+      }
+    },
+    "owner": "osmarlandarim"
   }
 }
