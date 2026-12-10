@@ -1,0 +1,152 @@
+// Monta as mensagens do Expo Push a partir das linhas de claim_push_batch.
+// Textos em pt-BR (SPEC seção 9). Horários no fuso de quem recebe.
+
+export type PushKind =
+  | "readiness"
+  | "event_cancelled"
+  | "event_rescheduled"
+  | "late_departure"
+  | "event_invite"
+  | "friend_request"
+  | "group_invite";
+
+/** Uma linha devolvida por claim_push_batch. */
+export interface Entrega {
+  delivery_id: string;
+  event_id: string | null;
+  user_id: string;
+  kind: PushKind;
+  event_title: string | null;
+  starts_at: string | null;
+  timeout_at: string | null;
+  timezone: string;
+  tokens: string[];
+  subject_name: string | null;
+  group_id: string | null;
+  group_name: string | null;
+}
+
+/** Mensagem no formato da API do Expo (sem o campo `to`). */
+export interface Conteudo {
+  title: string;
+  body: string;
+  data: Record<string, string>;
+  sound?: "default";
+  priority?: "default" | "high";
+  channelId?: string;
+  categoryId?: string;
+  interruptionLevel?: "active" | "time-sensitive";
+}
+
+export interface MensagemExpo extends Conteudo {
+  to: string;
+}
+
+const FUSO_PADRAO = "America/Sao_Paulo";
+
+function fusoValido(tz: string): string {
+  try {
+    new Intl.DateTimeFormat("pt-BR", { timeZone: tz });
+    return tz;
+  } catch {
+    return FUSO_PADRAO;
+  }
+}
+
+/** "07:30" */
+export function hora(iso: string, tz: string): string {
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: fusoValido(tz),
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).format(new Date(iso));
+}
+
+/** "sáb., 13/12" */
+export function dia(iso: string, tz: string): string {
+  return new Intl.DateTimeFormat("pt-BR", {
+    timeZone: fusoValido(tz),
+    weekday: "short",
+    day: "2-digit",
+    month: "2-digit",
+  }).format(new Date(iso));
+}
+
+/** Conteúdo do push de uma entrega. `agora` permite testar o texto pós-prazo. */
+export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
+  const tz = e.timezone;
+  const titulo = e.event_title ?? "";
+  const quem = e.subject_name ?? "Alguém";
+
+  switch (e.kind) {
+    case "readiness": {
+      // Quem confirmou depois do prazo (R-08) recebe o corpo sem o horário limite.
+      const noPrazo = e.timeout_at !== null && new Date(e.timeout_at) > agora;
+      return {
+        title: `${titulo} às ${hora(e.starts_at!, tz)}`,
+        body: noPrazo
+          ? `Como você está? Responda até ${hora(e.timeout_at!, tz)}.`
+          : "Como você está?",
+        data: { kind: e.kind, event_id: e.event_id! },
+        sound: "default",
+        priority: "high",
+        channelId: "readiness",
+        categoryId: "readiness",
+        interruptionLevel: "time-sensitive",
+      };
+    }
+    case "late_departure":
+      return {
+        title: `${quem} saiu atrasado`,
+        body: `${titulo}: ${quem} está a caminho. Combinem onde se encontrar.`,
+        data: { kind: e.kind, event_id: e.event_id! },
+        sound: "default",
+      };
+    case "event_cancelled":
+      return {
+        title: `${titulo} foi cancelado`,
+        body: `O encontro de ${dia(e.starts_at!, tz)} às ${hora(e.starts_at!, tz)} não vai mais acontecer.`,
+        data: { kind: e.kind, event_id: e.event_id! },
+        sound: "default",
+      };
+    case "event_rescheduled":
+      return {
+        title: `${titulo}: novo horário`,
+        body: `Agora é ${dia(e.starts_at!, tz)} às ${hora(e.starts_at!, tz)}.`,
+        data: { kind: e.kind, event_id: e.event_id! },
+        sound: "default",
+      };
+    case "event_invite":
+      return {
+        title: `${quem} convidou você`,
+        body: `${titulo}, ${dia(e.starts_at!, tz)} às ${hora(e.starts_at!, tz)}. Você vai?`,
+        data: { kind: e.kind, event_id: e.event_id! },
+        sound: "default",
+      };
+    case "friend_request":
+      return {
+        title: `${quem} quer ser seu amigo`,
+        body: "Aceite para convidar um ao outro para os encontros.",
+        data: { kind: e.kind },
+        sound: "default",
+      };
+    case "group_invite":
+      return {
+        title: `${quem} chamou você para um grupo`,
+        body: e.group_name ?? "",
+        data: { kind: e.kind, group_id: e.group_id! },
+        sound: "default",
+      };
+    default: {
+      const desconhecido: never = e.kind;
+      throw new Error(`kind desconhecido: ${desconhecido}`);
+    }
+  }
+}
+
+/** Uma mensagem por token do destinatário. */
+export function montarMensagens(e: Entrega, agora: Date = new Date()): MensagemExpo[] {
+  const conteudo = montarConteudo(e, agora);
+  return e.tokens.map((to) => ({ to, ...conteudo }));
+}

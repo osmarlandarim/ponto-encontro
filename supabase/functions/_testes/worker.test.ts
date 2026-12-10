@@ -1,0 +1,230 @@
+// Testes do worker com o banco e o Expo simulados (SPEC 15.2).
+// Rodar: npx deno test supabase/functions/_testes/
+
+import { assert, assertEquals, assertMatch, assertRejects } from "jsr:@std/assert@1";
+import { montarConteudo, montarMensagens, type Entrega } from "../_shared/mensagens.ts";
+import { despachar, enviarEntregas, processarJobs, verificarRecibos, type Banco, type EntregaEnviada, type Job, type TicketGravado } from "../_shared/despacho.ts";
+import { enviar } from "../_shared/expo.ts";
+
+// Silencia o log estruturado durante os testes
+console.log = () => {};
+
+const SP = "America/Sao_Paulo";
+
+function entrega(p: Partial<Entrega> = {}): Entrega {
+  return {
+    delivery_id: crypto.randomUUID(),
+    event_id: "evt-1",
+    user_id: "user-1",
+    kind: "readiness",
+    event_title: "Pedal",
+    starts_at: "2026-12-12T10:30:00Z", // 07:30 em São Paulo (sábado)
+    timeout_at: "2026-12-12T10:15:00Z", // 07:15
+    timezone: SP,
+    tokens: ["ExponentPushToken[a]"],
+    subject_name: null,
+    group_id: null,
+    group_name: null,
+    ...p,
+  };
+}
+
+// ----------------------------------------------------------------- banco falso
+class BancoFalso implements Banco {
+  jobs: Job[] = [];
+  lotes: Entrega[][] = [];
+  semRecibo: EntregaEnviada[] = [];
+  falhaNoAlerta = false;
+  finished: { id: string; kind: string; erro: string | null }[] = [];
+  completos: { id: string; tickets: TicketGravado[]; erro: string | null }[] = [];
+  desativados: string[] = [];
+  verificados: string[] = [];
+
+  claimDueJobs() { const j = this.jobs; this.jobs = []; return Promise.resolve(j); }
+  runAlert() { return this.falhaNoAlerta ? Promise.reject(new Error("boom")) : Promise.resolve(2); }
+  applyTimeout() { return Promise.resolve(1); }
+  finishJob(id: string, kind: Job["kind"], erro: string | null) { this.finished.push({ id, kind, erro }); return Promise.resolve(); }
+  claimPushBatch() { return Promise.resolve(this.lotes.shift() ?? []); }
+  completePush(id: string, tickets: TicketGravado[], erro: string | null) { this.completos.push({ id, tickets, erro }); return Promise.resolve(); }
+  desativarTokens(t: string[]) { this.desativados.push(...t); return Promise.resolve(); }
+  listarSemRecibo() { return Promise.resolve(this.semRecibo); }
+  marcarRecibosVerificados(ids: string[]) { this.verificados.push(...ids); return Promise.resolve(); }
+}
+
+// ------------------------------------------------------------ Expo simulado
+type Resposta = (corpo: unknown) => { status: number; json: unknown };
+function expoFalso(resp: Resposta) {
+  const chamadas: { url: string; corpo: unknown; auth: string | null }[] = [];
+  const f = ((url: string, init: RequestInit) => {
+    const corpo = JSON.parse(init.body as string);
+    const auth = (init.headers as Record<string, string>)["Authorization"] ?? null;
+    chamadas.push({ url, corpo, auth });
+    const r = resp(corpo);
+    return Promise.resolve(new Response(JSON.stringify(r.json), { status: r.status }));
+  }) as unknown as typeof fetch;
+  return { fetch: f, chamadas };
+}
+
+/** Ticket ok para todo token, exceto os que contêm "morto". */
+const expoPadrao: Resposta = (corpo) => ({
+  status: 200,
+  json: {
+    data: (corpo as { to: string }[]).map((m, i) =>
+      m.to.includes("morto")
+        ? { status: "error", message: "não registrado", details: { error: "DeviceNotRegistered" } }
+        : { status: "ok", id: `tk-${m.to}-${i}` }
+    ),
+  },
+});
+
+// =================================================================== mensagens
+Deno.test("prontidão: título e prazo no fuso de quem recebe", () => {
+  const c = montarConteudo(entrega(), new Date("2026-12-12T10:00:00Z"));
+  assertEquals(c.title, "Pedal às 07:30");
+  assertEquals(c.body, "Como você está? Responda até 07:15.");
+  assertEquals(c.categoryId, "readiness");
+  assertEquals(c.channelId, "readiness");
+  assertEquals(c.priority, "high");
+  assertEquals(c.interruptionLevel, "time-sensitive");
+  assertEquals(c.data, { kind: "readiness", event_id: "evt-1" });
+});
+
+Deno.test("prontidão depois do prazo não cita horário (R-08)", () => {
+  const c = montarConteudo(entrega(), new Date("2026-12-12T10:20:00Z"));
+  assertEquals(c.body, "Como você está?");
+});
+
+Deno.test("outro fuso muda o horário exibido", () => {
+  const c = montarConteudo(entrega({ timezone: "America/Manaus" }), new Date("2026-12-12T10:00:00Z"));
+  assertEquals(c.title, "Pedal às 06:30");
+});
+
+Deno.test("fuso inválido cai em São Paulo", () => {
+  const c = montarConteudo(entrega({ timezone: "Lua/Base" }), new Date("2026-12-12T10:00:00Z"));
+  assertEquals(c.title, "Pedal às 07:30");
+});
+
+Deno.test("saiu atrasado, convite, cancelamento, horário, amizade e grupo", () => {
+  const agora = new Date("2026-12-12T10:00:00Z");
+  const late = montarConteudo(entrega({ kind: "late_departure", subject_name: "Bia" }), agora);
+  assertEquals(late.title, "Bia saiu atrasado");
+  assertEquals(late.body, "Pedal: Bia está a caminho. Combinem onde se encontrar.");
+  assertEquals(late.categoryId, undefined);
+
+  const convite = montarConteudo(entrega({ kind: "event_invite", subject_name: "Ana" }), agora);
+  assertEquals(convite.title, "Ana convidou você");
+  assertMatch(convite.body, /^Pedal, sáb\.?, 12\/12 às 07:30\. Você vai\?$/);
+
+  assertMatch(montarConteudo(entrega({ kind: "event_cancelled" }), agora).body, /não vai mais acontecer\.$/);
+  assertMatch(montarConteudo(entrega({ kind: "event_rescheduled" }), agora).body, /^Agora é sáb\.?, 12\/12 às 07:30\.$/);
+
+  const amigo = montarConteudo(entrega({ kind: "friend_request", event_id: null, subject_name: "Duda" }), agora);
+  assertEquals(amigo.title, "Duda quer ser seu amigo");
+  assertEquals(amigo.data, { kind: "friend_request" });
+
+  const grupo = montarConteudo(
+    entrega({ kind: "group_invite", event_id: null, subject_name: "Ana", group_id: "g1", group_name: "Pedal de sábado" }),
+    agora,
+  );
+  assertEquals(grupo.title, "Ana chamou você para um grupo");
+  assertEquals(grupo.body, "Pedal de sábado");
+  assertEquals(grupo.data, { kind: "group_invite", group_id: "g1" });
+});
+
+Deno.test("uma mensagem por token", () => {
+  const ms = montarMensagens(entrega({ tokens: ["t1", "t2"] }));
+  assertEquals(ms.map((m) => m.to), ["t1", "t2"]);
+});
+
+// ========================================================================= jobs
+Deno.test("jobs: sucesso vai para finish_job sem erro; falha, com o erro", async () => {
+  const b = new BancoFalso();
+  b.falhaNoAlerta = true;
+  b.jobs = [{ event_id: "e1", kind: "alert" }, { event_id: "e2", kind: "timeout" }];
+  const r = await processarJobs(b);
+  assertEquals(r, { jobs: 2, ok: 1, falhas: 1 });
+  assertEquals(b.finished, [
+    { id: "e1", kind: "alert", erro: "boom" },
+    { id: "e2", kind: "timeout", erro: null },
+  ]);
+});
+
+// ======================================================================== envio
+Deno.test("envio: um aparelho aceito basta; DeviceNotRegistered desativa o token", async () => {
+  const b = new BancoFalso();
+  const expo = expoFalso(expoPadrao);
+  const a = entrega({ tokens: ["ok-1", "morto-1"] });
+  const c = entrega({ tokens: ["morto-2"] });
+  const r = await enviarEntregas(b, [a, c], { fetch: expo.fetch });
+
+  assertEquals(r.enviadas, 1);
+  assertEquals(r.falhas, 1);
+  assertEquals(b.desativados.sort(), ["morto-1", "morto-2"]);
+  const ca = b.completos.find((x) => x.id === a.delivery_id)!;
+  assertEquals(ca.erro, null);
+  assertEquals(ca.tickets.map((t) => t.token), ["ok-1"]);
+  assertMatch(b.completos.find((x) => x.id === c.delivery_id)!.erro!, /^DeviceNotRegistered/);
+});
+
+Deno.test("envio: mais de 100 mensagens vão em lotes de 100", async () => {
+  const b = new BancoFalso();
+  const expo = expoFalso(expoPadrao);
+  const entregas = Array.from({ length: 150 }, (_, i) => entrega({ tokens: [`t${i}`] }));
+  const r = await enviarEntregas(b, entregas, { fetch: expo.fetch });
+  assertEquals(expo.chamadas.length, 2);
+  assertEquals((expo.chamadas[0].corpo as unknown[]).length, 100);
+  assertEquals((expo.chamadas[1].corpo as unknown[]).length, 50);
+  assertEquals(r.enviadas, 150);
+});
+
+Deno.test("envio: erro HTTP do Expo devolve todas à fila com o erro", async () => {
+  const b = new BancoFalso();
+  const expo = expoFalso(() => ({ status: 503, json: { erro: "fora do ar" } }));
+  await enviarEntregas(b, [entrega(), entrega()], { fetch: expo.fetch });
+  assertEquals(b.completos.length, 2);
+  assert(b.completos.every((x) => x.erro?.startsWith("Expo HTTP 503")));
+  assertEquals(b.desativados, []);
+});
+
+Deno.test("envio: access token vai no cabeçalho quando existe", async () => {
+  const expo = expoFalso(expoPadrao);
+  await enviar([{ to: "t", title: "x", body: "y", data: {} }], { fetch: expo.fetch, accessToken: "segredo" });
+  await enviar([{ to: "t", title: "x", body: "y", data: {} }], { fetch: expo.fetch });
+  assertEquals(expo.chamadas.map((c) => c.auth), ["Bearer segredo", null]);
+});
+
+Deno.test("envio: resposta com número errado de tickets é erro", async () => {
+  const expo = expoFalso(() => ({ status: 200, json: { data: [] } }));
+  await assertRejects(() => enviar([{ to: "t", title: "x", body: "y", data: {} }], { fetch: expo.fetch }));
+});
+
+Deno.test("despachar: roda jobs e esvazia a fila de push", async () => {
+  const b = new BancoFalso();
+  b.jobs = [{ event_id: "e1", kind: "alert" }];
+  b.lotes = [[entrega(), entrega()], [entrega()]];
+  const expo = expoFalso(expoPadrao);
+  const r = await despachar(b, { expo: { fetch: expo.fetch } });
+  assertEquals(r.jobs.ok, 1);
+  assertEquals(r.push.lotes, 2);
+  assertEquals(r.push.enviadas, 3);
+});
+
+// ====================================================================== recibos
+Deno.test("recibos: marca verificadas e desativa DeviceNotRegistered", async () => {
+  const agora = new Date("2026-12-12T12:00:00Z");
+  const b = new BancoFalso();
+  b.semRecibo = [
+    { id: "d1", sent_at: "2026-12-12T11:00:00Z", tickets: [{ token: "t1", ticket_id: "k1" }, { token: "t2", ticket_id: "k2" }] },
+    { id: "d2", sent_at: "2026-12-12T11:00:00Z", tickets: [{ token: "t3", ticket_id: "k3" }] },   // sem recibo ainda
+    { id: "d3", sent_at: "2026-12-10T11:00:00Z", tickets: [{ token: "t4", ticket_id: "k4" }] },   // velho demais
+  ];
+  const expo = expoFalso(() => ({
+    status: 200,
+    json: { data: { k1: { status: "ok" }, k2: { status: "error", details: { error: "DeviceNotRegistered" } } } },
+  }));
+  const r = await verificarRecibos(b, { expo: { fetch: expo.fetch }, agora });
+  assertEquals(b.desativados, ["t2"]);
+  assertEquals(b.verificados.sort(), ["d1", "d3"]);
+  assertEquals(r.tickets, 4);
+  assertEquals((expo.chamadas[0].corpo as { ids: string[] }).ids.sort(), ["k1", "k2", "k3", "k4"]);
+});

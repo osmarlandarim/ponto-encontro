@@ -479,6 +479,15 @@
     // },
   },
 
+  // Edge Functions do Ponto. Nenhuma usa a verificação automática de JWT:
+  // dispatch-jobs e push-receipts conferem o cabeçalho x-cron-secret, e
+  // delete-account valida o JWT do usuário dentro da função.
+  "functions": {
+    "dispatch-jobs": { "verify_jwt": false },
+    "push-receipts": { "verify_jwt": false },
+    "delete-account": { "verify_jwt": false }
+  },
+
   "analytics": {
     "enabled": true,
     "port": 54327,
