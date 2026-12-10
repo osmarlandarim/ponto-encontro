@@ -243,4 +243,177 @@ select finish_job(event_id, kind, 'boom') from event_jobs where state='running';
 select pg_temp.ok((select count(*)=1 from event_jobs where last_error='boom' and state='pending' and run_at > now()+interval '1 min'), 'backoff após erro');
 reset role;
 
+-- =====================================================================
+-- 004: amigos, grupos e convite de evento
+-- A = Ana, C = c, D = Duda (nova), E = e-mail não confirmado. B já foi excluído.
+-- =====================================================================
+insert into auth.users (id, email, raw_user_meta_data) values
+ ('00000000-0000-0000-0000-00000000000d','d@x.com','{"full_name":"Duda"}');
+insert into auth.users (id, email, email_confirmed_at) values
+ ('00000000-0000-0000-0000-00000000000e','e@x.com', null);
+
+-- ===== Pedido de amizade por e-mail =====
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+set role authenticated;
+select pg_temp.ok((select count(*)=1 and bool_and(display_name='Duda' and friendship is null) from find_user_by_email(' D@X.com ')), 'busca por e-mail acha D');
+select pg_temp.ok((select count(*)=0 from find_user_by_email('e@x.com')), 'e-mail não confirmado não aparece');
+select pg_temp.ok((select count(*)=0 from find_user_by_email('a@x.com')), 'busca não acha a si mesmo');
+select pg_temp.expect_err($$select * from find_user_by_email('xx')$$, 'ERR_INVALID_EMAIL');
+select pg_temp.ok((select count(*)=0 from profiles where id='00000000-0000-0000-0000-00000000000d'), 'sem relação, A não vê o perfil de D');
+select pg_temp.expect_err($$select send_friend_request(auth.uid())$$, 'ERR_INVALID_USER');
+select pg_temp.expect_err($$select send_friend_request('00000000-0000-0000-0000-00000000000b')$$, 'ERR_USER_NOT_FOUND');
+select pg_temp.ok((select send_friend_request('00000000-0000-0000-0000-00000000000d')='pending'), 'pedido enviado');
+select pg_temp.ok((select send_friend_request('00000000-0000-0000-0000-00000000000d')='pending'), 'pedido repetido não duplica');
+select pg_temp.ok((select count(*)=1 from profiles where id='00000000-0000-0000-0000-00000000000d'), 'com pedido, A vê o perfil de D');
+select pg_temp.ok((select state='outgoing' from list_friends() where user_id='00000000-0000-0000-0000-00000000000d'), 'A vê pedido enviado');
+select pg_temp.expect_err($$select respond_friend_request('00000000-0000-0000-0000-00000000000d', true)$$, 'ERR_REQUEST_NOT_FOUND');
+select pg_temp.expect_err($$insert into friendships (requester_id, addressee_id) values (auth.uid(), '00000000-0000-0000-0000-00000000000c')$$, '%permission denied%');
+reset role;
+select pg_temp.ok((select count(*)=1 from push_deliveries where kind='friend_request' and event_id is null and user_id='00000000-0000-0000-0000-00000000000d' and subject_user_id='00000000-0000-0000-0000-00000000000a'), 'um push de pedido para D');
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select pg_temp.ok((select count(*)=0 from friendships), 'C não vê amizades dos outros');
+select pg_temp.ok((select count(*)=1 from list_friend_suggestions() where user_id='00000000-0000-0000-0000-00000000000a'), 'sugestão: C dividiu evento com A');
+reset role;
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.ok((select state='incoming' and display_name='Ana' from list_friends() where user_id='00000000-0000-0000-0000-00000000000a'), 'D vê pedido recebido de A');
+select respond_friend_request('00000000-0000-0000-0000-00000000000a', true);
+select pg_temp.ok((select state='friend' from list_friends() where user_id='00000000-0000-0000-0000-00000000000a'), 'D aceitou: amigos');
+reset role;
+
+-- ===== Link de amizade =====
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+set role authenticated;
+insert into ctx select 'fcode', get_my_friend_code();
+select pg_temp.ok((select get_my_friend_code() = v and v ~ '^[0-9A-Za-z]{12}$' from ctx where k='fcode'), 'código de amizade estável, 12 caracteres');
+select pg_temp.expect_err($$select add_friend_by_code((select v from ctx where k='fcode'))$$, 'ERR_INVALID_USER');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select pg_temp.expect_err($$select * from friend_codes$$, '%permission denied%');
+select pg_temp.ok((select display_name='Ana' and not is_friend and not is_me from get_friend_invite((select v from ctx where k='fcode'))), 'C vê o link de A');
+select add_friend_by_code((select v from ctx where k='fcode'));
+select pg_temp.ok((select state='friend' from list_friends() where user_id='00000000-0000-0000-0000-00000000000a'), 'link: C e A amigos sem pedido');
+select pg_temp.ok((select count(*)=0 from list_friend_suggestions()), 'amigo sai das sugestões');
+select pg_temp.expect_err($$select add_friend_by_code('naoexiste123')$$, 'ERR_FRIEND_CODE_NOT_FOUND');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+set role authenticated;
+select reset_friend_code();
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role anon;
+select pg_temp.expect_err($$select * from get_friend_invite((select v from ctx where k='fcode'))$$, 'ERR_FRIEND_CODE_NOT_FOUND');
+reset role;
+
+-- ===== Grupos =====
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+set role authenticated;
+select pg_temp.expect_err($$select create_group('   ')$$, 'ERR_INVALID_NAME');
+select pg_temp.expect_err($$select create_group('Pedal', array['00000000-0000-0000-0000-00000000000e'::uuid])$$, 'ERR_NOT_FRIEND');
+select pg_temp.expect_err($$insert into groups (owner_id, name) values (auth.uid(), 'x')$$, '%permission denied%');
+insert into ctx select 'g1', (create_group('Pedal de sábado', array['00000000-0000-0000-0000-00000000000c','00000000-0000-0000-0000-00000000000d']::uuid[])).id;
+select pg_temp.ok((select count(*)=3 and count(*) filter (where status='invited')=2 from group_members where group_id=(select v::uuid from ctx where k='g1')), 'grupo com A e 2 convidados');
+reset role;
+select pg_temp.ok((select count(*)=2 from push_deliveries where kind='group_invite' and group_id=(select v::uuid from ctx where k='g1')), '2 pushes de convite de grupo');
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.ok((select count(*)=1 from groups), 'D convidado vê o grupo');
+select pg_temp.ok((select count(*)=1 from group_members), 'D convidado só vê a própria linha');
+select respond_group_invite((select v::uuid from ctx where k='g1'), true);
+select pg_temp.ok((select count(*)=3 from group_members), 'D ativo vê todos os membros');
+select pg_temp.expect_err($$select invite_to_group((select v::uuid from ctx where k='g1'), array['00000000-0000-0000-0000-00000000000a'::uuid])$$, 'ERR_NOT_GROUP_ADMIN');
+select pg_temp.expect_err($$select rename_group((select v::uuid from ctx where k='g1'), 'x')$$, 'ERR_NOT_GROUP_ADMIN');
+reset role;
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select respond_group_invite((select v::uuid from ctx where k='g1'), false);
+select pg_temp.ok((select count(*)=0 from groups), 'C recusou e não vê mais o grupo');
+select pg_temp.expect_err($$select respond_group_invite((select v::uuid from ctx where k='g1'), true)$$, 'ERR_GROUP_NOT_FOUND');
+reset role;
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+set role authenticated;
+select pg_temp.expect_err($$select leave_group((select v::uuid from ctx where k='g1'))$$, 'ERR_OWNER_CANNOT_LEAVE');
+select set_group_role((select v::uuid from ctx where k='g1'), '00000000-0000-0000-0000-00000000000d', 'admin');
+reset role;
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.ok((select invite_to_group((select v::uuid from ctx where k='g1'), array['00000000-0000-0000-0000-00000000000a'::uuid])=0), 'quem já é membro não é convidado de novo');
+select pg_temp.expect_err($$select set_group_role((select v::uuid from ctx where k='g1'), '00000000-0000-0000-0000-00000000000a', 'member')$$, 'ERR_NOT_GROUP_OWNER');
+insert into ctx select 'gcode', get_group_invite_link((select v::uuid from ctx where k='g1'));
+reset role;
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select pg_temp.ok((select group_name='Pedal de sábado' and member_count=2 and not is_member from get_group_invite((select v from ctx where k='gcode'))), 'C vê o link do grupo');
+select pg_temp.expect_err($$select get_group_invite_link((select v::uuid from ctx where k='g1'))$$, 'ERR_GROUP_NOT_FOUND');
+select join_group((select v from ctx where k='gcode'));
+select pg_temp.ok((select status='active' and role='member' from group_members where user_id=auth.uid()), 'C entrou pelo link');
+select pg_temp.ok((select count(*)=1 from profiles where id='00000000-0000-0000-0000-00000000000d'), 'C vê o perfil de D (mesmo grupo)');
+reset role;
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.expect_err($$select remove_group_member((select v::uuid from ctx where k='g1'), '00000000-0000-0000-0000-00000000000a')$$, 'ERR_NOT_GROUP_ADMIN');
+select remove_group_member((select v::uuid from ctx where k='g1'), '00000000-0000-0000-0000-00000000000c');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select join_group((select v from ctx where k='gcode'));   -- volta pelo link
+reset role;
+
+-- ===== Convite de evento por grupo e por amigos =====
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+set role authenticated;
+insert into ctx select 'e6', (create_event('Pedal do grupo', now()+interval '1 day')).id;
+select pg_temp.expect_err($$select invite_to_event((select v::uuid from ctx where k='e6'), array['00000000-0000-0000-0000-00000000000e'::uuid])$$, 'ERR_NOT_FRIEND');
+select pg_temp.ok((select invite_to_event((select v::uuid from ctx where k='e6'), p_group=>(select v::uuid from ctx where k='g1'))=2), 'grupo convida C e D');
+select pg_temp.ok((select invite_to_event((select v::uuid from ctx where k='e6'), array['00000000-0000-0000-0000-00000000000d'::uuid])=0), 'convidar de novo não duplica');
+select pg_temp.ok((select group_id=(select v::uuid from ctx where k='g1') from events where title='Pedal do grupo'), 'evento ligado ao grupo');
+reset role;
+select pg_temp.ok((select count(*)=2 from event_participants where event_id=(select v::uuid from ctx where k='e6') and rsvp='invited' and joined_via='invite'), 'C e D convidados');
+select pg_temp.ok((select count(*)=2 from push_deliveries where kind='event_invite' and event_id=(select v::uuid from ctx where k='e6')), '2 pushes de convite');
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select pg_temp.expect_err($$select invite_to_event((select v::uuid from ctx where k='e6'), array['00000000-0000-0000-0000-00000000000a'::uuid])$$, 'ERR_NOT_ORGANIZER');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.ok((select my_rsvp='invited' from get_invite((select invite_code from events where title='Pedal do grupo'))), 'D vê o convite pendente');
+select set_rsvp((select v::uuid from ctx where k='e6'), 'confirmed');
+reset role;
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+set role authenticated;
+select update_event((select v::uuid from ctx where k='e6'), jsonb_build_object('starts_at', now()+interval '2 days'));
+reset role;
+select pg_temp.ok((select count(*)=2 from push_deliveries where kind='event_rescheduled' and event_id=(select v::uuid from ctx where k='e6')), 'mudança de horário avisa convidado e confirmado');
+
+-- Worker: pushes já respondidos são descartados
+set role service_role;
+select count(*) from claim_push_batch(100);
+reset role;
+select pg_temp.ok((select state='skipped' and last_error='answered' from push_deliveries where kind='event_invite' and user_id='00000000-0000-0000-0000-00000000000d'), 'convite respondido não é enviado');
+select pg_temp.ok((select state='skipped' and last_error='answered' from push_deliveries where kind='friend_request' and user_id='00000000-0000-0000-0000-00000000000d'), 'pedido aceito não é enviado');
+select pg_temp.ok((select bool_and(state='skipped' and last_error='answered') from push_deliveries where kind='group_invite'), 'convites de grupo respondidos não são enviados');
+
+-- ===== Exclusão de conta: posse do grupo passa adiante =====
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+set role authenticated;
+select delete_my_account();
+reset role;
+select pg_temp.ok((select owner_id='00000000-0000-0000-0000-00000000000d' from groups where id=(select v::uuid from ctx where k='g1')), 'grupo passou para o admin D');
+select pg_temp.ok((select count(*)=1 from group_members where role='owner' and user_id='00000000-0000-0000-0000-00000000000d'), 'D é owner');
+select pg_temp.ok((select count(*)=0 from group_members where user_id='00000000-0000-0000-0000-00000000000a'), 'A saiu do grupo');
+select pg_temp.ok((select count(*)=0 from friendships where '00000000-0000-0000-0000-00000000000a' in (requester_id, addressee_id)), 'amizades de A apagadas');
+select pg_temp.ok((select status='cancelled' from events where title='Pedal do grupo'), 'evento futuro de A cancelado');
+
 \echo TODOS OS TESTES PASSARAM

@@ -41,13 +41,13 @@ Primeiro veja o que vai ser aplicado, sem aplicar:
 npx supabase db push --dry-run
 ```
 
-Devem aparecer `001_schema_inicial.sql`, `002_status_finalizei.sql` e `003_ajustes_mvp.sql`. Se aparecer tudo certo, aplique:
+Devem aparecer `001_schema_inicial.sql`, `002_status_finalizei.sql`, `003_ajustes_mvp.sql` e `004_amigos_e_grupos.sql`. Se aparecer tudo certo, aplique:
 
 ```powershell
 npx supabase db push
 ```
 
-Para conferir, abra **Table Editor** no painel: devem existir `profiles`, `events`, `event_participants`, `event_status_log`, `event_jobs`, `push_deliveries` e `device_tokens`.
+Para conferir, abra **Table Editor** no painel: devem existir `profiles`, `events`, `event_participants`, `event_status_log`, `event_jobs`, `push_deliveries`, `device_tokens`, `friendships`, `friend_codes`, `groups`, `group_members` e `group_invite_codes`.
 
 Se uma migration der erro, nada daquele arquivo fica aplicado. Leia a mensagem, corrija o arquivo (ele ainda não conta como aplicado) e rode o `db push` de novo.
 
@@ -81,11 +81,11 @@ npx supabase functions deploy delete-account
 npx supabase functions deploy push-receipts
 ```
 
-Os crons que chamam essas funções virão numa migration `004`, aplicada com `db push` como as outras.
+Os crons que chamam essas funções virão numa migration nova (`005`), aplicada com `db push` como as outras.
 
 ## 8. Mudanças no banco depois de publicado
 
-- **Nunca edite uma migration que já foi aplicada.** Crie um arquivo novo (`004_...`, `005_...`) com a mudança.
+- **Nunca edite uma migration que já foi aplicada.** Crie um arquivo novo (`005_...`, `006_...`) com a mudança.
 - Antes de aplicar, rode os testes locais (`powershell -File supabase\tests-local\rodar.ps1`) e aplique primeiro no projeto de teste.
 - Para trocar de projeto (teste ↔ produção), rode `npx supabase link --project-ref <outro ref>` antes do `db push`.
 

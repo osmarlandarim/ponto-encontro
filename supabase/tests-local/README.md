@@ -23,7 +23,7 @@ Sai com código 1 se algo falhar.
 |---|---|
 | `00_stub_supabase.sql` | O mínimo do Supabase: papéis `anon`, `authenticated` e `service_role`, `auth.users`, `auth.uid()` (lê `request.jwt.claim.sub`), schema `extensions` com `pgcrypto` e a publicação `supabase_realtime`. |
 | `05_dados_antigos.sql` | Eventos e participantes no formato da `001`/`002`. |
-| `10_testes.sql` | As verificações: RLS e permissões, transições de status, R-08, alerta e timeout idempotentes, worker, fila de push, reagendamento, cancelamento, duração e encerramento, "Saí atrasado" e exclusão de conta. |
+| `10_testes.sql` | As verificações: RLS e permissões, transições de status, R-08, alerta e timeout idempotentes, worker, fila de push, reagendamento, cancelamento, duração e encerramento, "Saí atrasado", exclusão de conta, amigos (pedido, link e e-mail), grupos (papéis, convites e link) e convite de evento por grupo ou amigos. |
 | `rodar.ps1` | Sobe o container, roda os dois cenários e o remove. |
 
 ## Limites

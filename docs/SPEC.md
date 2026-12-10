@@ -1,8 +1,10 @@
 # Ponto (nome de trabalho) — Especificação técnica
 
-> Versão 0.2 · 09/12/2026 · Fonte: `RESUMO-PONTO.md` e migrations `001` a `003`
+> Versão 0.3 · 10/12/2026 · Fonte: `RESUMO-PONTO.md` e migrations `001` a `004`
 >
-> **Mudanças desde a 0.1:** as seções 5, 7, 8 e 10 agora descrevem o banco como ele é depois das migrations `001_schema_inicial.sql`, `002_status_finalizei.sql` e `003_ajustes_mvp.sql`. As dúvidas P1 a P7 e P9 a P12 foram decididas (seção 14). Falta só a P8.
+> **Mudanças desde a 0.2:** amigos, grupos compartilhados e convite de evento por grupo ou por amigos entram no MVP (migration `004_amigos_e_grupos.sql`, decisão P13). Novas seções 4.4, 4.5 e 7.1.1 a 7.1.3; seções 2, 3, 5, 6, 9, 10 e 12 atualizadas.
+>
+> **Mudanças da 0.2:** as seções 5, 7, 8 e 10 descrevem o banco depois das migrations `001` a `003`. As dúvidas P1 a P7 e P9 a P12 foram decididas (seção 14). Falta só a P8.
 
 ---
 
@@ -18,6 +20,8 @@ App mobile (iOS e Android) que mostra, em tempo real, em que etapa cada particip
 - Login com Google e com e-mail/senha, vínculo de identidades e perfil automático.
 - Criar, editar e cancelar evento avulso (sem recorrência).
 - Convite por link e RSVP (Confirmado, Talvez, Recusado).
+- Amigos (pedido e aceite; por sugestão, link de amizade ou e-mail) e grupos compartilhados.
+- Convidar para o evento escolhendo um grupo e/ou amigos, além do link.
 - Push de prontidão com botões de ação rápida.
 - Status de prontidão e "Finalizei" opcional com km informado.
 - Painel do evento em tempo real com resumo.
@@ -26,16 +30,19 @@ App mobile (iOS e Android) que mostra, em tempo real, em que etapa cada particip
 - Exclusão de conta (LGPD).
 
 ### 2.2 Fora do MVP
-Grupos recorrentes e eventos repetidos, mapa integrado, histórico de eventos (fase 2). Geofence, ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS.
+Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). Geofence, ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS.
 
-> As tabelas `groups`, `group_members`, `external_connections` e `external_connection_tokens` (Strava) já existem no schema. No MVP elas não aparecem na interface: `events.group_id` fica nulo.
+> As tabelas `external_connections` e `external_connection_tokens` (Strava) já existem no schema, mas não aparecem na interface no MVP.
 
 ## 3. Glossário
 
 | Termo | Significado |
 |---|---|
 | Organizador | Quem criou o evento. Entra como participante confirmado. |
-| Participante | Qualquer pessoa com linha em `event_participants` (organizador ou quem entrou pelo link). |
+| Participante | Qualquer pessoa com linha em `event_participants` (organizador, convidado ou quem entrou pelo link). |
+| Convidado | Participante que o organizador chamou (por grupo ou amigo) e ainda não respondeu: `rsvp = invited`. |
+| Amigo | Pessoa com amizade aceita pelos dois lados (`friendships.state = accepted`). |
+| Grupo | Conjunto salvo de pessoas, visto por todos os membros. Papéis: dono (`owner`), administrador (`admin`) e membro (`member`). |
 | `alert_at` | `starts_at - alert_lead_minutes`. Momento do push de prontidão. Gravado na tabela e recalculado por trigger. |
 | `timeout_at` | `alert_at + response_timeout_minutes`. Prazo para responder ao alerta. Gravado na tabela e recalculado por trigger. |
 | Duração estimada | `duration_minutes`, definida pelo organizador (padrão 6 h, de 30 min a 24 h). Exemplo: Rota do Barigui, 8 h. |
@@ -47,7 +54,7 @@ Grupos recorrentes e eventos repetidos, mapa integrado, histórico de eventos (f
 ## 4. Estados e transições
 
 ### 4.1 RSVP
-`invited` → `confirmed` | `maybe` | `declined`. Entre esses três a troca é livre até `starts_at`. `invited` só existe por um instante, dentro de `join_event`: o usuário nunca escolhe esse valor.
+`invited` → `confirmed` | `maybe` | `declined`. Entre esses três a troca é livre até `starts_at`. O usuário nunca escolhe `invited`. Quem foi convidado pelo organizador (`invite_to_event`) fica em `invited` até responder; quem entra pelo link passa por `invited` só por um instante, dentro de `join_event`. Convidado não recebe o alerta de prontidão.
 
 ### 4.2 Prontidão (apenas participantes `confirmed`)
 
@@ -82,6 +89,27 @@ scheduled ──(organizador, antes de encerrar)──► cancelled
 - O enum `event_status` também tem `in_progress`, que veio da `001`, mas uma restrição na tabela não aceita esse valor.
 - Depois de encerrado: ninguém muda status nem RSVP, ninguém manda aviso, e o painel fica só para leitura.
 
+### 4.4 Amizade
+```
+(nada) ──pedido──► pending ──aceite──► accepted
+                      │
+                      └──recusa ou cancelamento──► (apagada)
+(nada) ──link de amizade──► accepted
+```
+- Uma linha por par de pessoas, valendo para os dois lados.
+- Se as duas pessoas pedirem uma à outra, a amizade é aceita na hora.
+- Quem abre o link de amizade de alguém vira amigo na hora, sem pedido: quem compartilhou o link já concordou. O dono pode trocar o código, e os links já enviados deixam de valer.
+- Recusar, cancelar o pedido ou desfazer a amizade apaga a linha. Desfazer não tira a pessoa de grupos nem de eventos.
+
+### 4.5 Membro de grupo
+```
+(nada) ──convite de owner/admin──► invited ──aceite──► active
+                                      └──recusa──► (apagado)
+(nada) ──link do grupo──► active
+```
+- Só se convida quem é amigo de quem convida. Pelo link do grupo entra qualquer pessoa com o link.
+- Máximo de 200 pessoas por grupo, contando convidados.
+
 ## 5. Modelo de dados
 
 Todo horário em `timestamptz` (UTC). Todo id em `uuid`, exceto `event_status_log.id` (`bigint`).
@@ -89,14 +117,18 @@ Todo horário em `timestamptz` (UTC). Todo id em `uuid`, exceto `event_status_lo
 | Tabela | Campos principais | Observações |
 |---|---|---|
 | `profiles` | `id`, `display_name`, `avatar_url`, `timezone` (padrão `America/Sao_Paulo`), `created_at`, `updated_at`, `deleted_at` | Criado por trigger em `auth.users` no primeiro login, com nome e foto do Google se houver. **Não tem FK para `auth.users`**: o perfil sobrevive, anonimizado, à exclusão da conta. `timezone` precisa existir em `pg_timezone_names`. Nome com 1 a 60 caracteres. |
-| `groups`, `group_members` | — | Sem uso no MVP. |
+| `friendships` | `requester_id`, `addressee_id`, `state` (`pending` \| `accepted`), `created_at`, `accepted_at` | Uma linha por par (índice único em `least`/`greatest` dos dois ids). |
+| `friend_codes` | `user_id`, `code` (12 caracteres base62), `created_at` | Código do link de amizade. Criado na primeira vez que a pessoa pede o link. Ninguém lê pelo cliente. |
+| `groups` | `id`, `owner_id`, `name` (1 a 60 caracteres), `created_at`, `updated_at` | `owner_id` acompanha o membro com `role = owner`. |
+| `group_members` | `group_id`, `user_id`, `role` (`owner` \| `admin` \| `member`), `status` (`invited` \| `active`), `invited_by?`, `invited_at`, `joined_at?` | PK `(group_id, user_id)`. Um `owner` por grupo. `joined_at` nulo enquanto convidado. |
+| `group_invite_codes` | `group_id`, `code` (22 caracteres base62), `created_at` | Código do link do grupo. Ninguém lê pelo cliente; owner e admin pegam por função. |
 | `external_connections`, `external_connection_tokens` | — | Strava. Sem uso no MVP. |
 | `device_tokens` | `id`, `user_id`, `token` (único), `platform` (`ios` \| `android`), `active`, `last_seen`, `created_at` | Tokens do Expo Push. Escrita só por `register_push_token` e `unregister_push_token`. |
 | `events` | `id`, `organizer_id`, `group_id?`, `title`, `description?`, `starts_at`, `location_name?`, `latitude?`, `longitude?`, `alert_lead_minutes` (30), `response_timeout_minutes` (15), `timeout_policy` (`mark_absent` \| `remove_from_count`), `duration_minutes` (360), `end_mode` (`auto` \| `manual`, padrão `auto`), `alert_at`, `timeout_at`, `ends_at`, `status` (`scheduled` \| `cancelled` \| `finished`), `cancelled_at`, `finished_at`, `invite_code`, `created_at`, `updated_at` | `invite_code`: 22 caracteres base62 (cerca de 131 bits), gerado por `gen_invite_code()`. |
-| `event_participants` | `event_id`, `user_id`, `rsvp`, `readiness?`, `readiness_source`, `readiness_updated_at`, `arrived_at`, `finished_at`, `distance_km` (`numeric(4,1)`), `joined_via` (`organizer` \| `link`), `created_at` | PK `(event_id, user_id)`. `readiness` é nulo até o alerta. |
+| `event_participants` | `event_id`, `user_id`, `rsvp`, `readiness?`, `readiness_source`, `readiness_updated_at`, `arrived_at`, `finished_at`, `distance_km` (`numeric(4,1)`), `joined_via` (`organizer` \| `link` \| `invite`), `created_at` | PK `(event_id, user_id)`. `readiness` é nulo até o alerta. |
 | `event_status_log` | `id`, `event_id`, `user_id`, `kind` (`rsvp` \| `readiness`), `from_rsvp`, `to_rsvp`, `from_status`, `to_status`, `source` (`user` \| `timeout` \| `system`), `created_at` | Só inserção: um trigger recusa UPDATE (`ERR_IMMUTABLE`). Linhas `rsvp` preenchem só os campos de RSVP; linhas `readiness`, só os de status. |
 | `event_jobs` | `event_id`, `kind` (`alert` \| `timeout`), `run_at`, `state` (`pending` \| `running` \| `done` \| `cancelled` \| `failed`), `attempts`, `last_error`, `locked_at`, `executed_at` | PK `(event_id, kind)`: uma linha por tipo de job. Reagendar muda a linha em vez de criar outra. |
-| `push_deliveries` | `id`, `event_id`, `user_id` (destinatário), `kind` (`readiness` \| `event_cancelled` \| `event_rescheduled` \| `late_departure`), `dedupe_key`, `subject_user_id?`, `state` (`queued` \| `sending` \| `sent` \| `failed` \| `skipped`), `attempts`, `not_before`, `locked_at`, `tickets` (jsonb), `last_error`, `created_at`, `sent_at`, `receipts_checked_at` | Fila e registro de pushes. Único em `(event_id, user_id, kind, dedupe_key)`, o que impede push duplicado. `dedupe_key`: `alert`, `cancel`, o epoch do novo horário ou `late:<user_id>`. `subject_user_id`: de quem o push fala (só em `late_departure`). |
+| `push_deliveries` | `id`, `event_id?`, `group_id?`, `user_id` (destinatário), `kind` (`readiness` \| `event_cancelled` \| `event_rescheduled` \| `late_departure` \| `event_invite` \| `friend_request` \| `group_invite`), `dedupe_key`, `subject_user_id?`, `state` (`queued` \| `sending` \| `sent` \| `failed` \| `skipped`), `attempts`, `not_before`, `locked_at`, `tickets` (jsonb), `last_error`, `created_at`, `sent_at`, `receipts_checked_at` | Fila e registro de pushes. Único em `(event_id, user_id, kind, dedupe_key)` com `nulls not distinct`, o que impede push duplicado também sem evento. `event_id` é nulo em `friend_request` e `group_invite`. `dedupe_key`: `alert`, `cancel`, `invite`, o epoch do novo horário, `late:<user_id>`, `friend:<user_id>` ou `group:<group_id>`. `subject_user_id`: de quem o push fala (quem saiu atrasado, quem convidou ou quem pediu amizade). |
 
 ### 5.1 Restrições
 - `alert_lead_minutes` entre 5 e 180. `response_timeout_minutes` entre 5 e `alert_lead_minutes`, para o timeout cair antes do início.
@@ -121,13 +153,18 @@ Todo horário em `timestamptz` (UTC). Todo id em `uuid`, exceto `event_status_lo
 | R-09 | No timeout, todo participante `confirmed` em `pending` passa para `no_response` (origem `timeout`). Quem já respondeu não é afetado. Quem nunca recebeu o alerta (`readiness` nulo) também não. |
 | R-10 | `apply_timeout(event_id)` e `run_alert(event_id)` são idempotentes: chamar duas vezes não gera histórico duplicado nem muda outros status. |
 | R-11 | `mark_absent`: `no_response` continua no total ("5 de 8 a caminho, 2 sem resposta"). `remove_from_count`: `no_response` sai do total ("5 de 6 a caminho") e aparece numa seção separada, "Fora da contagem". Quem responde depois do timeout volta para a contagem. |
-| R-12 | Cancelar o evento cancela os jobs `pending` e `failed`, descarta os pushes ainda na fila e envia um push de cancelamento a quem confirmou ou marcou "talvez" (exceto o organizador). |
+| R-12 | Cancelar o evento cancela os jobs `pending` e `failed`, descarta os pushes ainda na fila e envia um push de cancelamento a quem confirmou, marcou "talvez" ou ainda não respondeu o convite (exceto o organizador). |
 | R-13 | Quem não toca em "Finalizei" continua no último status. Nenhum job mexe nisso. |
 | R-14 | `maybe` não recebe o alerta de prontidão e aparece no painel em seção própria. |
 | R-15 | Horários aparecem no fuso do perfil de quem está vendo. O horário do evento é guardado em UTC. |
-| R-16 | Mudar `starts_at` envia o push "mudança de horário" a confirmados e "talvez" (exceto o organizador). Se o horário mudar de novo antes do envio, só o aviso mais recente vai. |
+| R-16 | Mudar `starts_at` envia o push "mudança de horário" a confirmados, "talvez" e convidados sem resposta (exceto o organizador). Se o horário mudar de novo antes do envio, só o aviso mais recente vai. |
 | R-17 | **Fim do evento.** O status de prontidão pode ser alterado até o evento encerrar: quando o organizador toca em "Encerrar evento" (só depois de `starts_at`) ou em `ends_at`, o que vier primeiro. No modo automático, `ends_at` é o fim da duração estimada; no manual, 24 h depois do início. Durante o pedal, o organizador pode estender a duração ou trocar o modo. Depois disso o painel fica só para leitura. |
 | R-18 | **Saí atrasado.** Depois de `timeout_at` e até o evento encerrar, qualquer participante (confirmado, talvez, recusado ou sem resposta) pode avisar que saiu para encontrar o grupo: o botão "Saí atrasado" (`depart_late`) confirma a pessoa, marca "A caminho" e gera um push para os outros confirmados, exceto quem marcou "Não vou" (seção 9.1.1). O mesmo aviso sai quando quem respondeu depois do prazo marca "A caminho" pela sheet de status. No máximo um aviso por pessoa por evento. O aviso é descartado se o evento for cancelado ou encerrar antes do envio. |
+| R-19 | **Convidar para o evento.** Só o organizador, antes de `starts_at`. Pode escolher um grupo de que é membro ativo (entram todos os membros ativos) e/ou pessoas avulsas, que precisam ser amigas dele ou membros do grupo escolhido. Cada convidado entra com `rsvp = invited` e `joined_via = invite` e recebe um push. Quem já participa (inclusive quem recusou) é ignorado. O primeiro grupo usado fica em `events.group_id`. O link de convite continua valendo para quem não está na lista. |
+| R-20 | O push de convite é descartado se a pessoa responder antes do envio, se o evento for cancelado ou se começar. |
+| R-21 | **Pedido de amizade.** No máximo 50 pedidos pendentes enviados por pessoa. Um push por par, mesmo se o pedido for cancelado e feito de novo. O push é descartado se o pedido for respondido antes do envio. |
+| R-22 | **Papéis no grupo.** Owner: renomeia, apaga o grupo, define admins e passa a posse (vira admin). Admin: convida amigos, gera e troca o link do grupo, renomeia e remove membros comuns. Membro: usa o grupo para convidar a eventos que organiza e pode sair. O owner só sai depois de passar a posse ou apagar o grupo. |
+| R-23 | Apagar um grupo não apaga os eventos dele: `events.group_id` fica nulo. |
 
 ## 7. API (funções Postgres chamadas por RPC no Supabase)
 
@@ -151,6 +188,44 @@ Erros comuns a todas as funções do app: `ERR_NOT_AUTHENTICATED`, `ERR_ACCOUNT_
 | `register_push_token(p_token, p_platform)` | `authenticated` | Upsert do token. Se o aparelho trocar de conta, o token passa para o novo usuário. | `ERR_INVALID_TOKEN` |
 | `unregister_push_token(p_token)` | `authenticated` | Desativa o token. Chamar ao sair da conta. | — |
 | `delete_my_account()` | `authenticated` | Seção 10.3 | — |
+| `invite_to_event(p_event, p_users uuid[] = '{}', p_group?)` → `int` | organizador | R-19. Devolve quantos foram convidados. | `ERR_NOT_ORGANIZER`, `ERR_EVENT_CANCELLED`, `ERR_EVENT_PAST`, `ERR_GROUP_NOT_FOUND`, `ERR_NOT_FRIEND`, `ERR_TOO_MANY` (mais de 200 avulsos) |
+
+#### 7.1.1 Amigos
+
+| Função | Quem chama | O que faz | Erros |
+|---|---|---|---|
+| `send_friend_request(p_user)` → `friendship_state` | `authenticated` | Envia o pedido (R-21). Se a outra pessoa já tinha pedido, aceita na hora. Devolve `pending` ou `accepted`. | `ERR_INVALID_USER` (a si mesmo), `ERR_USER_NOT_FOUND`, `ERR_TOO_MANY_REQUESTS` |
+| `respond_friend_request(p_user, p_accept)` | quem recebeu | Aceita ou recusa (recusar apaga o pedido). | `ERR_REQUEST_NOT_FOUND` |
+| `remove_friend(p_user)` | `authenticated` | Desfaz a amizade, cancela o pedido enviado ou recusa o recebido. Idempotente. | — |
+| `list_friends()` → linhas | `authenticated` | `user_id`, `display_name`, `avatar_url`, `state` (`friend` \| `incoming` \| `outgoing`), `since`. | — |
+| `list_friend_suggestions(p_limit = 30)` → linhas | `authenticated` | Quem confirmou ou marcou "talvez" em eventos não cancelados em que eu também estava, sem amizade nem pedido entre nós. Mais recentes primeiro (máximo 100). | — |
+| `find_user_by_email(p_email)` → linhas | `authenticated` | E-mail exato e confirmado, sem diferenciar maiúsculas. Devolve `user_id`, nome, foto e `friendship` (`friend` \| `incoming` \| `outgoing` \| nulo). Não acha a si mesmo nem conta excluída. | `ERR_INVALID_EMAIL` |
+| `get_my_friend_code()` → `text` | `authenticated` | Código do meu link de amizade (12 caracteres), criado na primeira chamada. | — |
+| `reset_friend_code()` → `text` | `authenticated` | Troca o código; links já enviados deixam de valer. | — |
+| `get_friend_invite(p_code)` → linha | `anon` e `authenticated` | Nome e foto do dono do link, `is_me` e `is_friend`. Não devolve o id. | `ERR_FRIEND_CODE_NOT_FOUND` |
+| `add_friend_by_code(p_code)` → `uuid` | `authenticated` | Vira amigo do dono do link na hora (seção 4.4). Devolve o id dele. | `ERR_FRIEND_CODE_NOT_FOUND`, `ERR_INVALID_USER` (o próprio link) |
+
+#### 7.1.2 Grupos
+
+Quem não é membro ativo recebe `ERR_GROUP_NOT_FOUND`, para não revelar que o grupo existe.
+
+| Função | Quem chama | O que faz | Erros |
+|---|---|---|---|
+| `create_group(p_name, p_members uuid[] = '{}')` → `groups` | `authenticated` | Cria o grupo com quem criou como owner e convida os amigos de `p_members`. | `ERR_INVALID_NAME`, `ERR_NOT_FRIEND`, `ERR_TOO_MANY`, `ERR_GROUP_FULL` |
+| `rename_group(p_group, p_name)` | owner, admin | Renomeia. | `ERR_GROUP_NOT_FOUND`, `ERR_NOT_GROUP_ADMIN`, `ERR_INVALID_NAME` |
+| `delete_group(p_group)` | owner | Apaga o grupo (R-23). | `ERR_GROUP_NOT_FOUND`, `ERR_NOT_GROUP_OWNER` |
+| `invite_to_group(p_group, p_users uuid[])` → `int` | owner, admin | Convida amigos de quem chama (seção 4.5). Quem já está no grupo é ignorado. Devolve quantos foram convidados. | `ERR_GROUP_NOT_FOUND`, `ERR_NOT_GROUP_ADMIN`, `ERR_NOT_FRIEND`, `ERR_TOO_MANY`, `ERR_GROUP_FULL` |
+| `respond_group_invite(p_group, p_accept)` | convidado | Aceita (vira membro ativo) ou recusa (apaga o convite). | `ERR_GROUP_NOT_FOUND` |
+| `leave_group(p_group)` | membro | Sai do grupo. Idempotente. | `ERR_OWNER_CANNOT_LEAVE` |
+| `remove_group_member(p_group, p_user)` | owner, admin | Owner remove qualquer um; admin, só membros comuns e convites. | `ERR_GROUP_NOT_FOUND`, `ERR_NOT_GROUP_ADMIN`, `ERR_INVALID_USER` (a si mesmo: usar `leave_group`) |
+| `set_group_role(p_group, p_user, p_role)` | owner | `admin` ou `member` muda o papel; `owner` passa a posse e quem chamou vira admin. O alvo precisa ser membro ativo. | `ERR_GROUP_NOT_FOUND`, `ERR_NOT_GROUP_OWNER`, `ERR_INVALID_ROLE`, `ERR_INVALID_USER` |
+| `get_group_invite_link(p_group)` → `text` | owner, admin | Código do link do grupo, criado na primeira chamada. | `ERR_GROUP_NOT_FOUND`, `ERR_NOT_GROUP_ADMIN` |
+| `reset_group_invite_link(p_group)` → `text` | owner, admin | Troca o código; links já enviados deixam de valer. | os mesmos |
+| `get_group_invite(p_code)` → linha | `anon` e `authenticated` | Nome do grupo, nome e foto do owner, quantos membros ativos e `is_member`. Não lista os membros. | `ERR_GROUP_INVITE_NOT_FOUND` |
+| `join_group(p_code)` → `uuid` | `authenticated` | Entra como membro ativo (ou aceita o convite pendente). Devolve o id do grupo. | `ERR_GROUP_INVITE_NOT_FOUND`, `ERR_GROUP_FULL` |
+
+#### 7.1.3 Leitura de grupos
+O app lê `groups` e `group_members` com join em `profiles` via PostgREST, filtrado por RLS (seção 10.2).
 
 ### 7.2 Funções do worker (só `service_role`)
 
@@ -160,7 +235,7 @@ Erros comuns a todas as funções do app: `ERR_NOT_AUTHENTICATED`, `ERR_ACCOUNT_
 | `run_alert(p_event)` → `int` | R-07: põe em `pending` e enfileira o push. Devolve quantos participantes mudaram. Não faz nada se o evento estiver cancelado. |
 | `apply_timeout(p_event)` → `int` | R-09. Não faz nada antes de `timeout_at` nem se o evento estiver cancelado. |
 | `finish_job(p_event, p_kind, p_error?)` | Sem erro: `done` (ou `pending`, se o job foi reagendado durante a execução). Com erro: volta para `pending` com `run_at = now() + 2^attempts min`; depois de 5 tentativas, `failed`. |
-| `claim_push_batch(p_limit = 100)` → linhas | Descarta pushes vencidos (prontidão depois do início ou de evento cancelado; "saiu atrasado" de evento cancelado; qualquer um depois de o evento encerrar) e de quem não tem aparelho ativo. Depois pega os da fila e devolve `delivery_id`, `event_id`, `user_id`, `kind`, `event_title`, `starts_at`, `timeout_at`, `timezone`, `tokens[]` e `subject_name` (nome de quem saiu, em `late_departure`). |
+| `claim_push_batch(p_limit = 100)` → linhas | Descarta pushes vencidos (prontidão ou convite depois do início ou de evento cancelado; "saiu atrasado" de evento cancelado; qualquer um depois de o evento encerrar), já respondidos (convite de evento, pedido de amizade e convite de grupo) e de quem não tem aparelho ativo. Depois pega os da fila e devolve `delivery_id`, `event_id` (nulo nos pushes sociais), `user_id`, `kind`, `event_title`, `starts_at`, `timeout_at`, `timezone`, `tokens[]`, `subject_name` (quem saiu, quem convidou ou quem pediu amizade), `group_id` e `group_name`. |
 | `complete_push(p_delivery, p_tickets, p_error?)` | Sem erro: `sent` com os tickets (`[{ token, ticket_id }]`). Com erro: volta para a fila depois de `2^attempts` min; depois de 5 tentativas, `failed`. |
 
 ### 7.3 Leitura
@@ -219,7 +294,15 @@ Quando alguém toca em "Saí atrasado", ou quando quem respondeu depois do prazo
 - **Plano B** (se a prova de conceito mostrar que ações com o app fechado não funcionam bem no iOS): ações com `opensAppToForeground: true`, ou só o toque na notificação, abrindo o painel.
 
 ### 9.3 Outros pushes do MVP
-Cancelamento do evento (R-12, `event_cancelled`) e mudança de horário (R-16, `event_rescheduled`), os dois só para confirmados e "talvez". "Saiu atrasado" (R-18, `late_departure`), só para confirmados.
+Cancelamento do evento (R-12, `event_cancelled`) e mudança de horário (R-16, `event_rescheduled`), os dois para confirmados, "talvez" e convidados sem resposta. "Saiu atrasado" (R-18, `late_departure`), só para confirmados.
+
+Prioridade normal, sem botões de ação:
+
+| `kind` | Título | Corpo | Dados (o toque abre) |
+|---|---|---|---|
+| `event_invite` | `{quem convidou} convidou você` | `{título do evento}, {dia} às {HH:mm}. Você vai?` | `{ event_id, kind }`: tela de convite (T7) |
+| `friend_request` | `{nome} quer ser seu amigo` | `Aceite para convidar um ao outro para os encontros.` | `{ kind, user_id: <quem pediu> }`: tela Amigos (T12) |
+| `group_invite` | `{quem convidou} chamou você para um grupo` | `{nome do grupo}` | `{ kind, group_id }`: tela do grupo (T13) |
 
 ## 10. Autenticação, contas e privacidade
 
@@ -231,7 +314,11 @@ Cancelamento do evento (R-12, `event_cancelled`) e mudança de horário (R-16, `
 ### 10.2 Permissões e RLS
 | Tabela | SELECT | INSERT / UPDATE / DELETE |
 |---|---|---|
-| `profiles` | o próprio perfil e os perfis de quem divide um evento comigo | UPDATE só do próprio perfil e só nas colunas `display_name`, `avatar_url` e `timezone` |
+| `profiles` | o próprio perfil e os de quem divide um evento ou um grupo comigo, ou tem amizade ou pedido de amizade comigo | UPDATE só do próprio perfil e só nas colunas `display_name`, `avatar_url` e `timezone` |
+| `friendships` | as linhas em que sou uma das duas pessoas | só pelas funções |
+| `groups` | membros ativos e convidados | só pelas funções |
+| `group_members` | a própria linha; todas as linhas do grupo para membros ativos | só pelas funções |
+| `friend_codes`, `group_invite_codes` | ninguém pelo cliente | só pelas funções |
 | `events` | organizador e participantes | só pelas funções |
 | `event_participants` | participantes do mesmo evento | só pelas funções |
 | `event_status_log` | participantes do mesmo evento | só pelas funções; UPDATE bloqueado por trigger para todos |
@@ -247,6 +334,8 @@ Em duas etapas, pela Edge Function `delete-account`:
 1. Chama `delete_my_account()` com o JWT do usuário. A função:
    - cancela os eventos que a pessoa organiza e que ainda não começaram (com push de cancelamento);
    - marca "Recusado" nos eventos futuros de outras pessoas;
+   - passa a posse dos grupos que ela é dona para o admin mais antigo (senão, para o membro mais antigo; sem ninguém, apaga o grupo) e a tira de todos os grupos;
+   - apaga amizades, pedidos de amizade e o código de amizade;
    - descarta os pushes na fila para ela e sobre ela;
    - apaga os tokens de push e as conexões externas;
    - troca o nome por "Participante removido", apaga a foto e grava `deleted_at`.
@@ -256,7 +345,7 @@ O histórico de status e as participações passadas são mantidos, ligados ao p
 
 ## 11. Convite e deep links
 
-- URL: `https://convite.<dominio>/e/<invite_code>`
+- URL: `https://convite.<dominio>/e/<invite_code>`. Os links de amizade (`/a/<code>`) e de grupo (`/g/<code>`) seguem o mesmo esquema, com `get_friend_invite` e `get_group_invite` no lugar de `get_invite`.
 - **App instalado:** Universal Links (iOS) e App Links (Android) abrem a tela de convite no app. Isso exige os arquivos `apple-app-site-association` e `assetlinks.json` no subdomínio.
 - **App não instalado:** página web estática (pode ser um Next.js simples ou HTML na Vercel/Netlify) que chama `get_invite` e mostra:
   - os dados do evento (ou o aviso de cancelado/encerrado);
@@ -274,14 +363,17 @@ O histórico de status e as participações passadas são mantidos, ligados ao p
 | T1 | Boas-vindas / Login | "Entrar com Google" e "Entrar com e-mail" |
 | T2 | E-mail | Entrar, criar conta, esqueci a senha |
 | T3 | Completar perfil | Nome, foto (opcional) e fuso (detectado). Aparece só se faltar nome. |
-| T4 | Início | Próximos eventos (com o próprio RSVP e status), eventos passados recentes e o botão "Criar evento". |
+| T4 | Início | Convites pendentes (eventos, grupos e pedidos de amizade), próximos eventos (com o próprio RSVP e status), eventos passados recentes e o botão "Criar evento". |
 | T5 | Criar / editar evento | Título, data e hora, ponto de encontro (nome e link do mapa, ou um pino), antecedência do alerta, prazo para responder, duração estimada (padrão 6 h), encerramento (automático pela duração, padrão, ou manual com limite de 24 h) e política de timeout (padrão: só sinalizar). Durante o pedal, só a duração e o modo de encerramento podem mudar. |
-| T6 | Compartilhar convite | Link, botão de compartilhar (WhatsApp em destaque) e copiar link. |
+| T6 | Convidar | Escolher um grupo e/ou amigos (com busca), mais o link, o botão de compartilhar (WhatsApp em destaque) e copiar link. Aparece depois de criar o evento e no painel para o organizador, até o início. |
 | T7 | Convite recebido | Dados do evento e os botões Confirmado, Talvez e Recusado. |
 | T8 | Painel do evento | Cabeçalho (título, horário, contagem regressiva, local com botões de Google Maps e Waze), resumo, lista por status em tempo real (avatar, nome, status, há quanto tempo) e seções "Talvez" e "Fora da contagem". Depois do prazo, botão "Saí atrasado" para quem ainda não está a caminho. Para o organizador, depois do início: "Estender" e "Encerrar evento". Encerrado: só leitura, com o horário de encerramento. |
 | T9 | Sheet de status | Os 4 status grandes e "Finalizei" (com campo de km opcional) quando permitido. |
 | T10 | Configurações | Perfil, contas vinculadas, notificações (teste de push), excluir conta e sair. |
 | T11 | Permissão de notificação | Explicação antes do pedido do sistema. |
+| T12 | Amigos | Abas "Amigos" e "Pedidos" (recebidos, com aceitar e recusar, e enviados, com cancelar). "Adicionar": sugestões de quem esteve comigo, buscar por e-mail e compartilhar meu link de amizade. |
+| T13 | Grupos | Lista dos meus grupos e convites. No grupo: membros com papéis, "Convidar amigos", link do grupo (owner e admin), sair, e ações de owner e admin conforme R-22. |
+| T14 | Link recebido | Link de amizade ("Adicionar {nome}") ou de grupo ("Entrar em {grupo}"), com a página web de fallback como no convite de evento. |
 
 Referência visual: o protótipo HTML do painel.
 
@@ -313,6 +405,7 @@ Referência visual: o protótipo HTML do painel.
 | P10 | Quem vê o painel | Qualquer participante, inclusive quem recusou. |
 | P11 | Fim do evento | Duração estimada por evento, definida pelo organizador (padrão 6 h). Ao criar, o organizador escolhe o encerramento: automático (quando a duração acaba) ou manual (ele encerra; se esquecer, encerra sozinho em 24 h). Nos dois modos pode encerrar antes; depois disso, só leitura. Com grupos (fase 2), avaliar se membros do grupo também podem definir a duração. |
 | P12 | `remove_from_count` | Quem responde depois do timeout volta para a contagem. |
+| P13 | Amigos e grupos no MVP | Entram no MVP (migration `004`). Amizade com pedido e aceite, achada por sugestão, link de amizade ou e-mail. Grupo compartilhado com owner, admin e membro. Quem é chamado para o evento por grupo ou amigo fica como convidado e responde. |
 
 ### 14.2 Em aberto
 - **P8 — RSVP sem app.** O convidado sem o app pode confirmar pela web (com login) ou precisa instalar? Isso define o tamanho da página web. O banco já suporta os dois caminhos.
@@ -332,7 +425,7 @@ Referência visual: o protótipo HTML do painel.
 - **Concorrência:** duas chamadas de `claim_due_jobs` (e de `claim_push_batch`) em paralelo não pegam o mesmo item.
 - **Exclusão de conta:** perfil anonimizado sobrevive à exclusão em `auth.users`; histórico mantido.
 
-> A `003` já foi validada com um roteiro SQL equivalente (88 verificações) num Postgres 17 com uma imitação mínima do Supabase. O roteiro está em [`supabase/tests-local/`](../supabase/tests-local/README.md). Falta transformar o roteiro em pgTAP e rodar no Supabase de verdade.
+> As migrations `003` e `004` já foram validadas com um roteiro SQL equivalente (151 verificações) num Postgres 17 com uma imitação mínima do Supabase. O roteiro está em [`supabase/tests-local/`](../supabase/tests-local/README.md). Falta transformar o roteiro em pgTAP e rodar no Supabase de verdade.
 
 ### 15.2 Worker (Deno test, com o Expo Push simulado)
 - Envia uma vez por usuário mesmo com o job reexecutado.
