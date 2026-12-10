@@ -19,12 +19,14 @@ Os nomes dos menus podem mudar um pouco com o tempo. Se algum não bater, procur
 2. Espere o projeto ficar pronto (alguns minutos).
 3. Anote o **Project ref**: é o código que aparece na URL do painel (`supabase.com/dashboard/project/<ref>`) e em **Project Settings → General**.
 
-## 2. Ativar as extensões
+## 2. Extensões
 
-Em **Database → Extensions**, ative:
+Não precisa fazer nada: a migration `005_extensoes.sql` liga as duas no passo 4.
 
 - `pg_cron` — agenda o worker a cada minuto;
 - `pg_net` — deixa o banco chamar as Edge Functions.
+
+Não altere as funções do schema `extensions` em **Database → Functions** (como `grant_pg_cron_access`): são internas do Supabase e o painel recusa com `must be owner of function`.
 
 ## 3. Ligar o repositório ao projeto
 
@@ -41,7 +43,7 @@ Primeiro veja o que vai ser aplicado, sem aplicar:
 npx supabase db push --dry-run
 ```
 
-Devem aparecer `001_schema_inicial.sql`, `002_status_finalizei.sql`, `003_ajustes_mvp.sql` e `004_amigos_e_grupos.sql`. Se aparecer tudo certo, aplique:
+Devem aparecer `001_schema_inicial.sql`, `002_status_finalizei.sql`, `003_ajustes_mvp.sql`, `004_amigos_e_grupos.sql` e `005_extensoes.sql`. Se aparecer tudo certo, aplique:
 
 ```powershell
 npx supabase db push
@@ -81,11 +83,11 @@ npx supabase functions deploy delete-account
 npx supabase functions deploy push-receipts
 ```
 
-Os crons que chamam essas funções virão numa migration nova (`005`), aplicada com `db push` como as outras.
+Os crons que chamam essas funções virão numa migration nova (`006`), aplicada com `db push` como as outras.
 
 ## 8. Mudanças no banco depois de publicado
 
-- **Nunca edite uma migration que já foi aplicada.** Crie um arquivo novo (`005_...`, `006_...`) com a mudança.
+- **Nunca edite uma migration que já foi aplicada.** Crie um arquivo novo (`006_...`, `007_...`) com a mudança.
 - Antes de aplicar, rode os testes locais (`powershell -File supabase\tests-local\rodar.ps1`) e aplique primeiro no projeto de teste.
 - Para trocar de projeto (teste ↔ produção), rode `npx supabase link --project-ref <outro ref>` antes do `db push`.
 
