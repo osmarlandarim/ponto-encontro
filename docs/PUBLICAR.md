@@ -74,16 +74,29 @@ Em **Project Settings → API Keys** (ou **API**):
 | `anon` / *publishable* | app e página do convite | pode ser pública: as permissões do banco protegem os dados |
 | `service_role` / *secret* | só nas Edge Functions e no cron | **nunca** no app, na página web, no GitHub ou em mensagem. Dá acesso total ao banco. |
 
-## 7. Publicar as Edge Functions (quando existirem)
+## 7. Publicar as Edge Functions e ligar os crons
+
+As funções ficam em `supabase/functions`: `dispatch-jobs` (alertas, timeouts e envio de push), `push-receipts` (recibos do Expo) e `delete-account` (exclusão de conta).
 
 ```powershell
-npx supabase secrets set EXPO_ACCESS_TOKEN=<token do Expo>   # segredos ficam no Supabase, não no git
-npx supabase functions deploy dispatch-jobs
-npx supabase functions deploy delete-account
-npx supabase functions deploy push-receipts
+npx supabase functions deploy dispatch-jobs push-receipts delete-account --use-api --no-verify-jwt --remote --yes
+powershell -File supabase\scripts\configurar-cron.ps1 -ProjectRef <ref>
 ```
 
-Os crons que chamam essas funções virão numa migration nova (`006`), aplicada com `db push` como as outras.
+- `--use-api` empacota no servidor do Supabase, sem Docker.
+- `--no-verify-jwt`: cada função faz a própria checagem. As do cron conferem o cabeçalho `x-cron-secret`, e a `delete-account` valida o JWT do usuário.
+- O script gera um segredo aleatório e grava o mesmo valor no segredo `CRON_SECRET` das funções e no Vault do banco (`ponto_cron_secret`, junto com `ponto_project_url`). O valor não aparece na tela. Rodar de novo troca o segredo nos dois lugares.
+- Os crons vêm da migration `006_crons.sql`: `dispatch-jobs` a cada minuto, `push-receipts` a cada 15 minutos e uma limpeza diária do histórico do cron.
+
+Para conferir, depois de 1 ou 2 minutos:
+
+```powershell
+npx supabase db query --remote --read-only "select status_code, content, created from net._http_response order by created desc limit 3"
+```
+
+Deve aparecer `status_code` 200, com um resumo do tipo `{"jobs":{...},"push":{...}}`. Com 401, o segredo das funções e o do Vault estão diferentes: rode o script de novo. Os logs de cada execução ficam em **Edge Functions → dispatch-jobs → Logs**.
+
+**Antes de usuários reais:** no Expo, crie um access token e ligue **Enhanced Security for Push Notifications**. Depois grave o token no Supabase sem que ele apareça no histórico do terminal (por exemplo, com `npx supabase secrets set --env-file <arquivo> --remote --yes` e apagando o arquivo em seguida). As funções passam a enviar o token sozinhas.
 
 ## 8. Mudanças no banco depois de publicado
 
@@ -104,4 +117,5 @@ Os crons que chamam essas funções virão numa migration nova (`006`), aplicada
 | O app não conecta e o painel mostra o projeto pausado | Plano gratuito pausado por falta de uso: clique em **Restore** no painel. |
 | `db push` pede senha | É a senha do banco do passo 1. Se esqueceu, troque em **Project Settings → Database**. |
 | `db push --dry-run` não lista as migrations | Confirme que está na raiz do repositório (a pasta que contém `supabase/`). |
+| `dispatch-jobs` responde 401 nos logs de `net._http_response` | Segredo do cron diferente nas funções e no Vault: rode `configurar-cron.ps1` de novo. |
 | Erro `permission denied for function` ao chamar uma função pelo app | A função não foi liberada para `authenticated`. Toda função nova precisa de `grant execute` (SPEC 10.2). |

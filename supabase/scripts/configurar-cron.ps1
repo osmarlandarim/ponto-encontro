@@ -20,11 +20,14 @@ $bytes = New-Object byte[] 32
 $segredo = -join ($bytes | ForEach-Object { $_.ToString('x2') })
 $url = "https://$ProjectRef.supabase.co"
 $arquivoSql = Join-Path $env:TEMP "ponto-cron-$([guid]::NewGuid()).sql"
+$arquivoEnv = Join-Path $env:TEMP "ponto-cron-$([guid]::NewGuid()).env"
 
 Push-Location $repo
 try {
   Write-Host '== Segredo CRON_SECRET nas Edge Functions' -ForegroundColor Cyan
-  npx supabase secrets set "CRON_SECRET=$segredo" --project-ref $ProjectRef | Out-Null
+  # Por arquivo, para o segredo não aparecer na linha de comando
+  [IO.File]::WriteAllText($arquivoEnv, "CRON_SECRET=$segredo`n")
+  npx supabase secrets set --env-file $arquivoEnv --remote=$ProjectRef --yes 2>$null | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'Falhou: supabase secrets set' }
 
   Write-Host '== Segredos no Vault' -ForegroundColor Cyan
@@ -42,7 +45,7 @@ begin
 end `$`$;
 "@ | Set-Content -Path $arquivoSql -Encoding utf8
 
-  npx supabase db query --remote=$ProjectRef --yes --file $arquivoSql | Out-Null
+  npx supabase db query --remote=$ProjectRef --yes --file $arquivoSql 2>$null | Out-Null
   if ($LASTEXITCODE -ne 0) { throw 'Falhou: gravar no Vault' }
 
   Write-Host 'Pronto: CRON_SECRET e Vault com o mesmo segredo.' -ForegroundColor Green
@@ -53,5 +56,6 @@ catch {
 }
 finally {
   if (Test-Path $arquivoSql) { Remove-Item $arquivoSql -Force }
+  if (Test-Path $arquivoEnv) { Remove-Item $arquivoEnv -Force }
   Pop-Location
 }

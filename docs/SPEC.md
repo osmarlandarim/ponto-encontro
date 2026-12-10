@@ -250,7 +250,7 @@ O app lê `groups` e `group_members` com join em `profiles` via PostgREST, filtr
 
 ## 8. Jobs: alerta, timeout e envio de push
 
-**Arquitetura:** `pg_cron` executa a cada minuto e chama, via `pg_net`, a Edge Function `dispatch-jobs`, que usa a chave `service_role`.
+**Arquitetura:** `pg_cron` executa a cada minuto e chama, via `pg_net`, a Edge Function `dispatch-jobs`, que usa a chave `service_role` (migration `006`, função `private.call_edge_function`). A chamada leva o cabeçalho `x-cron-secret`; a função compara com o segredo `CRON_SECRET` e responde 401 se não bater. A URL do projeto e o segredo ficam no Vault (`ponto_project_url`, `ponto_cron_secret`), gravados por `supabase/scripts/configurar-cron.ps1`. As funções são publicadas com `--no-verify-jwt`.
 
 Fluxo da `dispatch-jobs`:
 1. `claim_due_jobs(50)`.
@@ -296,12 +296,14 @@ Quando alguém toca em "Saí atrasado", ou quando quem respondeu depois do prazo
 ### 9.3 Outros pushes do MVP
 Cancelamento do evento (R-12, `event_cancelled`) e mudança de horário (R-16, `event_rescheduled`), os dois para confirmados, "talvez" e convidados sem resposta. "Saiu atrasado" (R-18, `late_departure`), só para confirmados.
 
-Prioridade normal, sem botões de ação:
+Prioridade normal, sem botões de ação. Textos montados em `supabase/functions/_shared/mensagens.ts`, no fuso de quem recebe:
 
 | `kind` | Título | Corpo | Dados (o toque abre) |
 |---|---|---|---|
+| `event_cancelled` | `{título do evento} foi cancelado` | `O encontro de {dia} às {HH:mm} não vai mais acontecer.` | `{ event_id, kind }`: painel do evento (T8) |
+| `event_rescheduled` | `{título do evento}: novo horário` | `Agora é {dia} às {HH:mm}.` | `{ event_id, kind }`: painel do evento (T8) |
 | `event_invite` | `{quem convidou} convidou você` | `{título do evento}, {dia} às {HH:mm}. Você vai?` | `{ event_id, kind }`: tela de convite (T7) |
-| `friend_request` | `{nome} quer ser seu amigo` | `Aceite para convidar um ao outro para os encontros.` | `{ kind, user_id: <quem pediu> }`: tela Amigos (T12) |
+| `friend_request` | `{nome} quer ser seu amigo` | `Aceite para convidar um ao outro para os encontros.` | `{ kind }`: aba Pedidos da tela Amigos (T12) |
 | `group_invite` | `{quem convidou} chamou você para um grupo` | `{nome do grupo}` | `{ kind, group_id }`: tela do grupo (T13) |
 
 ## 10. Autenticação, contas e privacidade
@@ -428,6 +430,9 @@ Referência visual: o protótipo HTML do painel.
 > As migrations `003` e `004` já foram validadas com um roteiro SQL equivalente (151 verificações) num Postgres 17 com uma imitação mínima do Supabase. O roteiro está em [`supabase/tests-local/`](../supabase/tests-local/README.md). Falta transformar o roteiro em pgTAP e rodar no Supabase de verdade.
 
 ### 15.2 Worker (Deno test, com o Expo Push simulado)
+
+> Em `supabase/functions/_testes/` (14 testes): textos e fusos, lotes de 100, `DeviceNotRegistered`, erro HTTP do Expo, jobs com falha e recibos. A dedupe e o backoff ficam no banco e são cobertos pelo roteiro SQL (15.1).
+
 - Envia uma vez por usuário mesmo com o job reexecutado.
 - Faz o backoff depois de erro e marca `failed` depois de 5 tentativas.
 - Recupera jobs e entregas travados.

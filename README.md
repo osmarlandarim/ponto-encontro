@@ -12,7 +12,8 @@ ponto-encontro/
 ├── supabase/             Banco + API (Supabase)
 │   ├── config.jsonc      Configuração do projeto Supabase
 │   ├── migrations/       Banco e regras de negócio, aplicados em ordem
-│   ├── functions/        Edge Functions: envio de push, exclusão de conta   — a criar
+│   ├── functions/        Edge Functions: envio de push, recibos, exclusão de conta
+│   ├── scripts/          configurar-cron.ps1 (segredo do cron no Vault e nas funções)
 │   └── tests-local/      Testes do banco em Docker
 ├── web/                  Página do convite (link compartilhado no WhatsApp)    — a criar
 └── docs/
@@ -43,3 +44,11 @@ powershell -File supabase\tests-local\rodar.ps1
 ```
 
 Detalhes em [supabase/tests-local/README.md](supabase/tests-local/README.md).
+
+## Testes das Edge Functions
+
+Com o banco e o Expo simulados, sem rede (o Deno vem pelo `npx`):
+
+```powershell
+npx deno test --allow-env supabase/functions/_testes/
+```
