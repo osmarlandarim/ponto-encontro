@@ -8,7 +8,7 @@ Comece pela [especificação técnica](docs/SPEC.md).
 
 ```
 ponto-encontro/
-├── app/                  App mobile (Expo / React Native)                     — a criar
+├── app/                  App mobile (Expo / React Native): prova de conceito do push
 ├── supabase/             Banco + API (Supabase)
 │   ├── config.jsonc      Configuração do projeto Supabase
 │   ├── migrations/       Banco e regras de negócio, aplicados em ordem

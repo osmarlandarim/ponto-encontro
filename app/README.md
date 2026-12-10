@@ -1,7 +1,37 @@
 # App mobile
 
-App iOS e Android em Expo (React Native). Ainda não criado.
+App Android e iOS em Expo (SDK 58, React Native). Fala direto com o Supabase (`@supabase/supabase-js`): login, funções RPC (SPEC 7.1) e Realtime (SPEC 7.4). Só a chave publishable fica no app ([src/config.ts](src/config.ts)).
 
-Telas, notificações e comportamento offline estão nas seções 9, 12 e 13 da [SPEC.md](../docs/SPEC.md). Antes de começar as telas, faça a prova de conceito de notificação da seção 15.4.
+## Estado atual: prova de conceito do push (SPEC 15.4)
 
-O app fala direto com o Supabase (`@supabase/supabase-js`): login, funções RPC da seção 7.1 e Realtime da seção 7.4. Use só a chave `anon` no app; a `service_role` nunca entra aqui.
+Uma tela só ([App.tsx](App.tsx)): login por e-mail, registro do token de push, botão "Criar evento de teste" (o push chega uns 6 minutos depois) e a lista dos meus eventos com o status gravado no servidor. Os 4 botões da notificação gravam o status sem abrir o app:
+
+- [src/notificacoes.ts](src/notificacoes.ts): canal `readiness`, categoria com os 4 botões, token e `responderAcao`.
+- [src/tarefaNotificacao.ts](src/tarefaNotificacao.ts): tarefa em segundo plano que, no Android, roda o toque no botão com o app fechado. Carregada em [index.ts](index.ts) antes de tudo.
+- A tela mostra os últimos toques: se vieram com o app fechado ou aberto, quanto tempo levaram e se deram certo.
+
+As telas de verdade (SPEC 12) vêm depois, com Expo Router.
+
+## Gerar o APK de teste (Android)
+
+Pré-requisitos (uma vez):
+
+1. `npx eas-cli@latest login` e `npx eas-cli@latest init` nesta pasta (grava o `projectId` no `app.json`).
+2. Firebase: projeto com um app Android `br.com.ponto.app`; baixe o `google-services.json` para esta pasta.
+3. Firebase → Configurações → Contas de serviço → "Gerar nova chave privada". Envie esse arquivo em expo.dev → projeto → Credentials → Android → FCM V1 service account key. **Não coloque essa chave no repositório.**
+
+Build na nuvem (sem Android Studio):
+
+```powershell
+npx eas-cli@latest build --profile preview --platform android
+```
+
+No fim aparece um link e um QR code para instalar o APK no celular.
+
+## Comandos
+
+```powershell
+npx expo install <pacote>   # sempre, em vez de npm install
+npx tsc --noEmit            # tipos
+npx expo-doctor             # dependências e configuração
+```
