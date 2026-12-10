@@ -5,8 +5,8 @@ create role service_role nologin bypassrls;
 grant usage on schema public to anon, authenticated, service_role;
 create schema extensions;
 create extension pgcrypto schema extensions;
-alter database t set search_path = public, extensions;
-set search_path = public, extensions;
+-- Sem "extensions" no search_path, como no `supabase db push`: as migrations
+-- precisam qualificar extensions.<função> ou fixar o search_path da função.
 create schema auth;
 grant usage on schema auth to anon, authenticated, service_role;
 create table auth.users (id uuid primary key default gen_random_uuid(), email text, raw_user_meta_data jsonb default '{}',

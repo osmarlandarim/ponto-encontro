@@ -138,7 +138,7 @@ create table public.events (
   timeout_at              timestamptz not null,       -- calculado por trigger
   status                  public.event_status not null default 'scheduled',
   invite_code             text not null unique
-                          default substr(encode(gen_random_bytes(9),'base64'),1,10),
+                          default substr(encode(extensions.gen_random_bytes(9),'base64'),1,10),
   created_at              timestamptz not null default now(),
   updated_at              timestamptz not null default now()
 );
