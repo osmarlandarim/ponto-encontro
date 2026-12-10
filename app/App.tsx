@@ -11,7 +11,8 @@ import * as Notifications from 'expo-notifications';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from './src/supabase';
 import {
-  configurarNotificacoes, desregistrarToken, lerRegistro, registrarToken, responderAcao,
+  apresentarProntidao, configurarNotificacoes, desregistrarToken, extrairDadosDoPush, lerRegistro,
+  registrarToken, responderAcao,
   type Registro,
 } from './src/notificacoes';
 
@@ -202,7 +203,14 @@ export default function App() {
       responderAcao(r, 'app');
     });
 
-    return () => { sub.subscription.unsubscribe(); estado.remove(); resposta.remove(); };
+    // Push só com dados com o app aberto: mostra a notificação com os botões
+    const recebida = Notifications.addNotificationReceivedListener((n) => {
+      apresentarProntidao(extrairDadosDoPush(n), 'app');
+    });
+
+    return () => {
+      sub.subscription.unsubscribe(); estado.remove(); resposta.remove(); recebida.remove();
+    };
   }, []);
 
   return (

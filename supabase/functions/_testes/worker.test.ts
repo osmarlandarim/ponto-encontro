@@ -136,6 +136,29 @@ Deno.test("uma mensagem por token", () => {
   assertEquals(ms.map((m) => m.to), ["t1", "t2"]);
 });
 
+Deno.test("prontidão no Android vai só com dados; no iOS, com título e categoria", () => {
+  const e = entrega({ tokens: ["and", "ios"], platforms: ["android", "ios"] });
+  const [and, ios] = montarMensagens(e, new Date("2026-12-12T10:00:00Z"));
+
+  assertEquals(and.title, undefined);
+  assertEquals(and.body, undefined);
+  assertEquals(and.channelId, undefined);       // channelId tornaria "notification message"
+  assertEquals(and.categoryId, undefined);
+  assertEquals(and.priority, "high");
+  assertEquals(and.data, {
+    kind: "readiness", event_id: "evt-1", id: e.delivery_id,
+    titulo: "Pedal às 07:30", corpo: "Como você está? Responda até 07:15.",
+  });
+
+  assertEquals(ios.title, "Pedal às 07:30");
+  assertEquals(ios.categoryId, "readiness");
+});
+
+Deno.test("outros pushes no Android continuam com título (sem botões)", () => {
+  const [m] = montarMensagens(entrega({ kind: "event_cancelled", platforms: ["android"] }));
+  assertMatch(m.title!, /foi cancelado$/);
+});
+
 // ========================================================================= jobs
 Deno.test("jobs: sucesso vai para finish_job sem erro; falha, com o erro", async () => {
   const b = new BancoFalso();

@@ -105,7 +105,7 @@ select pg_temp.ok((select apply_timeout((select v::uuid from ctx where k='e1'))=
 select finish_job((select v::uuid from ctx where k='e1'),'timeout');
 select pg_temp.ok((select bool_and(state='done') from event_jobs), 'jobs done');
 select pg_temp.ok((select count(*)=1 from push_deliveries where kind='late_departure' and user_id='00000000-0000-0000-0000-00000000000a' and subject_user_id='00000000-0000-0000-0000-00000000000b'), 'R-18: B confirmou tarde e saiu -> A avisado');
-select pg_temp.ok((select count(*)=3 and count(subject_name)=1 from claim_push_batch(100) where array_length(tokens,1)=1), 'claim_push_batch com tokens e nome');
+select pg_temp.ok((select count(*)=3 and count(subject_name)=1 and count(*) filter (where platforms = '{ios}')=1 and count(*) filter (where platforms = '{android}')=2 from claim_push_batch(100) where array_length(tokens,1)=1 and array_length(platforms,1)=1), 'claim_push_batch com tokens, plataformas e nome');
 select complete_push(id, '[{"token":"t","ticket_id":"x"}]') from push_deliveries where state='sending';
 select pg_temp.ok((select bool_and(state='sent') from push_deliveries), 'pushes enviados');
 select pg_temp.expect_err($$update event_status_log set source='user'$$, 'ERR_IMMUTABLE');

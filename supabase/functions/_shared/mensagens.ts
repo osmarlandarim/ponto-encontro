@@ -21,6 +21,7 @@ export interface Entrega {
   timeout_at: string | null;
   timezone: string;
   tokens: string[];
+  platforms?: string[];        // 'ios' | 'android', na mesma ordem de tokens
   subject_name: string | null;
   group_id: string | null;
   group_name: string | null;
@@ -38,8 +39,9 @@ export interface Conteudo {
   interruptionLevel?: "active" | "time-sensitive";
 }
 
-export interface MensagemExpo extends Conteudo {
+export interface MensagemExpo extends Partial<Omit<Conteudo, "data">> {
   to: string;
+  data: Record<string, string>;
 }
 
 const FUSO_PADRAO = "America/Sao_Paulo";
@@ -145,8 +147,29 @@ export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
   }
 }
 
+/**
+ * Prontidão no Android vai só com dados. Com título/corpo o Expo envia uma
+ * "notification message" do FCM: com o app fechado o próprio Android desenha
+ * a notificação e ignora a categoria, e os 4 botões não aparecem. Só com
+ * dados, a tarefa do app recebe o push e mostra a notificação com os botões
+ * (app/src/notificacoes.ts, apresentarProntidao). Título e corpo vão em
+ * "titulo"/"corpo" (não "title"/"body"), para o expo-notifications não
+ * apresentar sozinho uma notificação sem botões.
+ */
+function soDados(e: Entrega, c: Conteudo, to: string): MensagemExpo {
+  return {
+    to,
+    priority: "high",          // FCM de alta prioridade: entrega mesmo com o aparelho em repouso
+    data: { ...c.data, id: e.delivery_id, titulo: c.title, corpo: c.body },
+  };
+}
+
 /** Uma mensagem por token do destinatário. */
 export function montarMensagens(e: Entrega, agora: Date = new Date()): MensagemExpo[] {
   const conteudo = montarConteudo(e, agora);
-  return e.tokens.map((to) => ({ to, ...conteudo }));
+  return e.tokens.map((to, i) =>
+    e.kind === "readiness" && e.platforms?.[i] === "android"
+      ? soDados(e, conteudo, to)
+      : { to, ...conteudo }
+  );
 }

@@ -20,14 +20,23 @@ const STATUS = new Set<string>(ACOES.map((a) => a.identifier));
 
 export async function configurarNotificacoes(): Promise<void> {
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-    }),
+    handleNotification: async (n) => {
+      // Push só com dados (prontidão no Android): não mostra nada aqui;
+      // quem mostra é apresentarProntidao, com os botões.
+      const semTexto = !n.request.content.title && !n.request.content.body;
+      return {
+        shouldShowBanner: !semTexto,
+        shouldShowList: !semTexto,
+        shouldPlaySound: !semTexto,
+        shouldSetBadge: false,
+      };
+    },
   });
+  await garantirCanalECategoria();
+}
 
+/** Canal e categoria com os botões. Seguro chamar de novo (também na tarefa). */
+export async function garantirCanalECategoria(): Promise<void> {
   if (Platform.OS === 'android') {
     await Notifications.setNotificationChannelAsync(CANAL, {
       name: 'Status do encontro',
@@ -73,6 +82,82 @@ export async function registrarToken(): Promise<string> {
 
 export async function desregistrarToken(token: string | null): Promise<void> {
   if (token) await supabase.rpc('unregister_push_token', { p_token: token });
+}
+
+// ---------------------------------------------------------------------------
+// Push só com dados (prontidão no Android): mostrar com os botões
+// ---------------------------------------------------------------------------
+
+/** Converte um valor que pode ser objeto ou JSON em texto num objeto. */
+function comoObjeto(v: unknown): Record<string, unknown> | null {
+  if (v && typeof v === 'object') return v as Record<string, unknown>;
+  if (typeof v === 'string') {
+    try {
+      const o = JSON.parse(v);
+      return o && typeof o === 'object' ? o : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Acha os dados do servidor ({ kind, event_id, id, titulo, corpo }) no que a
+ * tarefa ou o listener receberam. O formato muda conforme o caminho: dados
+ * soltos, em data.dataString, data.body ou dentro de request.content.data.
+ */
+export function extrairDadosDoPush(entrada: unknown): Record<string, unknown> {
+  const candidatos: unknown[] = [];
+  const raiz = comoObjeto(entrada);
+  if (raiz) {
+    const data = comoObjeto(raiz.data);
+    const conteudo = comoObjeto(comoObjeto(comoObjeto(raiz.request)?.content)?.data);
+    candidatos.push(conteudo, data?.dataString, data?.body, data, raiz);
+  }
+  for (const c of candidatos) {
+    const o = comoObjeto(c);
+    if (o && typeof o.kind === 'string') return o;
+  }
+  return {};
+}
+
+const jaApresentadas = new Set<string>();
+
+/**
+ * Mostra a notificação de prontidão com os 4 botões a partir de um push só
+ * com dados. Não repete o mesmo push (a tarefa e o listener podem receber).
+ */
+export async function apresentarProntidao(dados: Record<string, unknown>, origem: Origem): Promise<boolean> {
+  if (dados.kind !== 'readiness' || typeof dados.titulo !== 'string') return false;
+  const id = typeof dados.id === 'string' ? dados.id : `${dados.event_id}`;
+  const chave = `apresentada_${id.replace(/[^A-Za-z0-9._-]/g, '_')}`;
+  if (jaApresentadas.has(id) || (await SecureStore.getItemAsync(chave))) return true;
+  jaApresentadas.add(id);
+  await SecureStore.setItemAsync(chave, '1');
+
+  const inicio = Date.now();
+  await garantirCanalECategoria();
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: dados.titulo,
+      body: typeof dados.corpo === 'string' ? dados.corpo : '',
+      data: { kind: 'readiness', event_id: `${dados.event_id ?? ''}` },
+      categoryIdentifier: CATEGORIA,
+      sound: 'default',
+      priority: Notifications.AndroidNotificationPriority.MAX,
+    },
+    trigger: Platform.OS === 'android' ? { channelId: CANAL } : null,
+  });
+  await registrar({
+    quando: new Date(inicio).toISOString(),
+    origem,
+    acao: 'push recebido',
+    evento: `${dados.event_id ?? ''}`,
+    ms: Date.now() - inicio,
+    resultado: 'mostrado com botões',
+  });
+  return true;
 }
 
 // ---------------------------------------------------------------------------
