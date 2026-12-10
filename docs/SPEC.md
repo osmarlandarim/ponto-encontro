@@ -450,6 +450,8 @@ Matriz: Android (app aberto / em segundo plano / fechado) × iOS (os mesmos trê
 
 O resultado decide entre a seção 9.2 e o plano B.
 
+**Resultado no Android (10/12/2026, projeto de teste, APK preview):** aprovado. Com o app fechado e com a tela bloqueada, o push chegou com os 3 botões, e o toque gravou o status sem abrir o app (testado com "Me preparando" e "Não vou"). O push saiu cerca de 1 s depois do horário do alerta, e o status ficou gravado cerca de 30 s depois, contando o tempo até a pessoa tocar. Duas lições: o push de prontidão no Android precisa ir só com dados (seção 9.1), e o Android mostra no máximo 3 botões. Falta o iOS.
+
 ## 16. Ordem de entrega
 
 1. Prova de conceito de notificação (seção 15.4), em 1 a 2 dias.
