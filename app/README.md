@@ -16,6 +16,7 @@ Navegação com Expo Router (rotas em [src/app](src/app)) e o visual do design s
 | [novo-evento.tsx](src/app/novo-evento.tsx) | T5/T6 · Criar ou editar (`?editar=<id>`) evento e convidar grupo ou amigos (modal) |
 | [convite/[codigo].tsx](src/app/convite/[codigo].tsx) | T7 · Convite por link (`ponto://convite/<codigo>`), com ou sem login |
 | [grupo/[codigo].tsx](src/app/grupo/[codigo].tsx) | T14 · Link do grupo (`ponto://grupo/<codigo>`), com ou sem login |
+| [amigo/[codigo].tsx](src/app/amigo/[codigo].tsx) | T14 · Link de amizade (`ponto://amigo/<codigo>`): adiciona na hora, com ou sem login |
 | [grupos/[id].tsx](src/app/grupos/[id].tsx) | T13 · Detalhe do grupo: membros e papéis (admin, posse, remover), convidar amigos, link, renomear, sair e apagar |
 
 - As 3 abas são nativas (`expo-router/native-tabs`); o painel e o modal ficam na pilha raiz, por cima das abas.

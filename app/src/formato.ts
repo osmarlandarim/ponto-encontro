@@ -67,6 +67,8 @@ const ERROS: Record<string, string> = {
   ERR_INVALID_TITLE: 'Dê um nome ao evento (até 80 caracteres).',
   ERR_INVALID_LOCATION: 'Confira o local.',
   ERR_NOT_FRIEND: 'Só dá para convidar amigos.',
+  ERR_FRIEND_CODE_NOT_FOUND: 'Link de amizade não encontrado. Ele pode ter sido trocado.',
+  ERR_USER_NOT_FOUND: 'Pessoa não encontrada.',
   ERR_GROUP_INVITE_NOT_FOUND: 'Convite não encontrado. O link pode ter sido trocado pelo dono do grupo.',
   ERR_GROUP_NOT_FOUND: 'Grupo não encontrado.',
   ERR_GROUP_FULL: 'Este grupo já está cheio (200 pessoas).',

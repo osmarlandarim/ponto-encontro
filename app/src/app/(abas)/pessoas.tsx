@@ -2,15 +2,16 @@
 import { useCallback, useState } from 'react';
 import { Alert, Pressable, RefreshControl, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { ChevronRight, EllipsisVertical, Share2, UserPlus, Users } from 'lucide-react-native';
+import { ChevronRight, EllipsisVertical, Link2, Share2, UserPlus, Users } from 'lucide-react-native';
 import { supabase } from '../../supabase';
 import { useMeuId } from '../../sessao';
 import { mensagemDeErro } from '../../formato';
-import { compartilharGrupo } from '../../convite';
+import { compartilharGrupo, compartilharMeuLink } from '../../convite';
 import { Aviso, Botao, Campo, Chip, ItemLista, Lista, Secao, Tela, Texto, Vazio } from '../../componentes/ui';
 import { esp, raio, useCores } from '../../tema';
 
 interface Amigo { user_id: string; display_name: string; avatar_url: string | null; state: 'friend' | 'incoming' | 'outgoing' }
+interface Sugestao { user_id: string; display_name: string; avatar_url: string | null; shared_events: number }
 interface Membro { status: 'invited' | 'active'; role: string; groups: { id: string; name: string; group_members: { count: number }[] } | null }
 
 export default function Pessoas() {
@@ -19,6 +20,7 @@ export default function Pessoas() {
   const [aba, setAba] = useState<'amigos' | 'grupos'>('amigos');
   const [amigos, setAmigos] = useState<Amigo[]>([]);
   const [grupos, setGrupos] = useState<Membro[]>([]);
+  const [sugestoes, setSugestoes] = useState<Sugestao[]>([]);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState('');
   const [email, setEmail] = useState('');
@@ -28,13 +30,15 @@ export default function Pessoas() {
 
   const carregar = useCallback(async () => {
     setCarregando(true);
-    const [a, g] = await Promise.all([
+    const [a, g, s] = await Promise.all([
       supabase.rpc('list_friends'),
       supabase.from('group_members').select('status, role, groups(id, name, group_members(count))').eq('user_id', eu),
+      supabase.rpc('list_friend_suggestions', { p_limit: 10 }),
     ]);
     if (a.error || g.error) setErro(mensagemDeErro(a.error ?? g.error));
     else setErro('');
     setAmigos((a.data ?? []) as Amigo[]);
+    setSugestoes((s.data ?? []) as Sugestao[]);
     setGrupos(((g.data ?? []) as unknown as Membro[]).filter((m) => m.groups));
     setCarregando(false);
   }, [eu]);
@@ -88,6 +92,21 @@ export default function Pessoas() {
     }
   }
 
+  // Meu link de amizade: quem abrir vira amigo na hora (SPEC 4.4)
+  async function compartilharLinkDeAmizade() {
+    setAviso(''); setErro('');
+    const { data, error } = await supabase.rpc('get_my_friend_code');
+    if (error) return setErro(mensagemDeErro(error));
+    await compartilharMeuLink(data as string).catch(() => undefined);
+  }
+
+  function trocarLinkDeAmizade() {
+    Alert.alert('Trocar seu link de amizade?', 'Os links que você já mandou deixam de funcionar. Quem já é seu amigo continua.', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Trocar', style: 'destructive', onPress: () => rodar(() => supabase.rpc('reset_friend_code'), 'Link trocado. Os links antigos não funcionam mais.') },
+    ]);
+  }
+
   async function adicionarPorEmail() {
     setAviso(''); setErro('');
     const { data, error } = await supabase.rpc('find_user_by_email', { p_email: email });
@@ -138,7 +157,24 @@ export default function Pessoas() {
             </>
           ) : null}
 
+          {sugestoes.length > 0 ? (
+            <>
+              <Secao>Sugestões</Secao>
+              <Lista>
+                {sugestoes.map((p, i) => (
+                  <ItemLista key={p.user_id} primeiro={i === 0} nome={p.display_name} url={p.avatar_url}
+                    info={p.shared_events === 1 ? 'Esteve em 1 evento com você' : `Esteve em ${p.shared_events} eventos com você`}
+                    direita={<Botao titulo="Adicionar" compacto tipo="secundario"
+                      onPress={() => rodar(() => supabase.rpc('send_friend_request', { p_user: p.user_id }), `Pedido enviado para ${p.display_name}.`)} />} />
+                ))}
+              </Lista>
+            </>
+          ) : null}
+
           <Secao>Adicionar amigo</Secao>
+          <Botao titulo="Compartilhar meu link de amizade" Icone={Share2} largo onPress={compartilharLinkDeAmizade} />
+          <Texto estilo="legenda" suave>Mande pelo WhatsApp: quem abrir o link vira seu amigo na hora.</Texto>
+          <Botao titulo="Trocar meu link" Icone={Link2} tipo="discreto" onPress={trocarLinkDeAmizade} />
           <Campo rotulo="E-mail da pessoa" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address"
             ajuda="Ela recebe um pedido e precisa aceitar." />
           <Botao titulo="Enviar pedido" Icone={UserPlus} tipo="secundario" disabled={!email.includes('@')} onPress={adicionarPorEmail} />

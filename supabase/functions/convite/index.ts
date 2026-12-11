@@ -1,8 +1,9 @@
 // Link de convite provisório (SPEC 11), até existir o domínio próprio.
 //   GET /functions/v1/convite/e/<invite_code>   convite de evento
 //   GET /functions/v1/convite/g/<code>          link do grupo
-// No Android, redireciona para o app (ponto://convite/<code> ou
-// ponto://grupo/<code>) com um
+//   GET /functions/v1/convite/a/<code>          link de amizade
+// No Android, redireciona para o app (ponto://convite/<code>,
+// ponto://grupo/<code> ou ponto://amigo/<code>) com um
 // "intent:" do Chrome; sem o app instalado, o Chrome segue para o
 // browser_fallback_url, que mostra um texto explicando.
 // Em outros aparelhos, devolve o texto direto. O Supabase não serve HTML
@@ -10,23 +11,27 @@
 // (com prévia no WhatsApp) vem com o domínio próprio.
 
 export const PACOTE = "br.com.ponto.app";
-const CODIGO = /^[0-9A-Za-z]{22}$/;
-// Letra do caminho → rota do app
-const ROTAS: Record<string, string> = { e: "convite", g: "grupo" };
+// Letra do caminho → rota do app e formato do código
+const ROTAS: Record<string, { rota: string; codigo: RegExp; nome: string }> = {
+  e: { rota: "convite", codigo: /^[0-9A-Za-z]{22}$/, nome: "convite" },
+  g: { rota: "grupo", codigo: /^[0-9A-Za-z]{22}$/, nome: "convite de grupo" },
+  a: { rota: "amigo", codigo: /^[0-9A-Za-z]{12}$/, nome: "link de amizade" },
+};
 
 /** Monta a resposta para um caminho e um User-Agent (separado para testar). */
 export function responder(url: URL, userAgent: string): Response {
   const partes = url.pathname.split("/").filter(Boolean);
-  const i = partes.findLastIndex((p) => p in ROTAS);
-  const rota = i >= 0 ? ROTAS[partes[i]] : "convite";
+  const i = partes.findLastIndex((p) => Object.hasOwn(ROTAS, p));
+  const tipo = ROTAS[i >= 0 ? partes[i] : "e"];
+  const rota = tipo.rota;
   const codigo = i >= 0 ? partes[i + 1] ?? "" : "";
 
-  if (!CODIGO.test(codigo)) {
+  if (!tipo.codigo.test(codigo)) {
     return texto(404, "Convite não encontrado. Confira se o link veio completo.");
   }
   if (url.searchParams.has("sem_app")) {
     return texto(200,
-      `Este ${rota === "grupo" ? "convite de grupo" : "convite"} abre no app Ponto, que ainda não está instalado neste celular.\n` +
+      `Este ${tipo.nome} abre no app Ponto, que ainda não está instalado neste celular.\n` +
       "Peça o link de instalação a quem te convidou e depois toque no convite de novo.");
   }
   if (/Android/i.test(userAgent)) {

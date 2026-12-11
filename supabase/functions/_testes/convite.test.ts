@@ -40,3 +40,12 @@ Deno.test("link do grupo: abre ponto://grupo/<code>", async () => {
   assertMatch(await responder(new URL(url + "?sem_app=1"), ANDROID).text(), /convite de grupo/);
   assertEquals(responder(new URL("https://x.supabase.co/functions/v1/convite/g/abc"), ANDROID).status, 404);
 });
+
+Deno.test("link de amizade: código de 12, abre ponto://amigo/<code>", async () => {
+  const url = "https://x.supabase.co/functions/v1/convite/a/AbCdEfGhIjKl";
+  const r = responder(new URL(url), ANDROID);
+  assertEquals(r.status, 302);
+  assertMatch(r.headers.get("Location")!, /^intent:\/\/amigo\/AbCdEfGhIjKl#Intent;scheme=ponto;/);
+  assertMatch(await responder(new URL(url + "?sem_app=1"), ANDROID).text(), /link de amizade/);
+  assertEquals(responder(new URL("https://x.supabase.co/functions/v1/convite/a/" + COD), ANDROID).status, 404);
+});

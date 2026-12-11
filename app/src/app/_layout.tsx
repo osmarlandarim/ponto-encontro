@@ -56,7 +56,7 @@ function Navegacao() {
     registrarToken().catch(() => undefined);
     // Abriu um convite (evento ou grupo) antes de entrar: volta para ele
     const link = pegarConvitePendente();
-    if (link) router.push({ pathname: link.tipo === 'grupo' ? '/grupo/[codigo]' : '/convite/[codigo]', params: { codigo: link.codigo } });
+    if (link) router.push({ pathname: link.tipo === 'grupo' ? '/grupo/[codigo]' : link.tipo === 'amigo' ? '/amigo/[codigo]' : '/convite/[codigo]', params: { codigo: link.codigo } });
   }, [logado]);
 
   useEffect(() => {
@@ -115,6 +115,7 @@ function Navegacao() {
         {/* Com ou sem login: quem não entrou vê o convite e entra para responder */}
         <Stack.Screen name="convite/[codigo]" options={{ title: 'Convite' }} />
         <Stack.Screen name="grupo/[codigo]" options={{ title: 'Convite de grupo' }} />
+        <Stack.Screen name="amigo/[codigo]" options={{ title: 'Amizade' }} />
       </Stack>
       <StatusBar style="auto" />
     </>
