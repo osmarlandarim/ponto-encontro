@@ -483,13 +483,13 @@ Referência visual: o protótipo HTML do painel.
   - O resultado aparece em tempo real para todos.
 
   Proposta:
-  - **Criar.** Até 3 opções. Na rota, cada opção tem nome, link (Strava, Komoot, Wikiloc ou Google Maps), distância e altimetria, todos opcionais menos o nome. A votação tem um prazo, por padrão 24 h antes do início, e o organizador pode mudá-lo ou encerrar antes.
+  - **Criar.** Até 3 opções. Na rota, cada opção tem nome, link (Strava, Komoot, Wikiloc ou Google Maps), distância e altimetria, todos opcionais menos o nome. A votação tem um prazo: por padrão, 4 h antes do início. Dá para pôr um prazo mais cedo, mas não mais tarde que 4 h antes. Assim cabe a votação na noite anterior a um pedal de manhã, e o resultado sai antes do alerta (que é no máximo 3 h antes). Quem decide o final (abaixo) pode encerrar antes do prazo.
   - **Votar.**
     - Votam os confirmados e os "Talvez". O convidado que vota passa a "Talvez".
     - Cada pessoa tem um voto e pode trocar até o prazo.
   - **Encerrar.**
     - A mais votada vira o valor do evento (rota, local...), e todos recebem "Rota definida: {opção} ({n} votos)".
-    - No empate, decide o organizador. Ele também pode escolher outra opção por um motivo como chuva: tem sempre a palavra final.
+    - **Quem decide o final:** o organizador e, em evento de grupo, também o dono e os admins do grupo. Eles desempatam e podem escolher outra opção por um motivo como chuva: têm sempre a palavra final.
     - O painel passa a mostrar o resultado, com "Abrir rota" quando há link.
   - **Avisos.** O convite diz "Vote na rota". Perto do prazo, um lembrete só para quem não votou. No fim, o push do resultado.
   - *A decidir:* a opção "Outra". Pode ser só uma sugestão em texto, ou ter também apoio dos outros e "promover a opção" pelo organizador.
