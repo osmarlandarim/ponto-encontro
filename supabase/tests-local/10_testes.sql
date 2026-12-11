@@ -456,6 +456,21 @@ select set_readiness((select v::uuid from ctx where k='e6'), 'arrived');
 reset role;
 select pg_temp.ok((select count(*)=0 from push_deliveries where event_id=(select v::uuid from ctx where k='e6') and kind='status_update' and subject_status='arrived'), 'A desligou os avisos no perfil e C silenciou: ninguém avisado');
 
+-- ===== Tirar evento da minha lista (011) =====
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select set_event_hidden((select v::uuid from ctx where k='e6'));
+select pg_temp.ok((select hidden from event_participants where event_id=(select v::uuid from ctx where k='e6') and user_id=auth.uid()), 'D escondeu o evento');
+select pg_temp.ok((select count(*)=1 from events where id=(select v::uuid from ctx where k='e6')), 'continua lendo o evento pelo link do painel');
+select pg_temp.expect_err($$update event_participants set hidden = false$$, '%permission denied%');
+select set_event_hidden((select v::uuid from ctx where k='e6'), false);
+reset role;
+select pg_temp.ok((select count(*)=0 from event_participants where hidden), 'voltou para a lista; só D foi afetado');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000e',false);
+set role authenticated;
+select pg_temp.expect_err($$select set_event_hidden((select v::uuid from ctx where k='e6'))$$, 'ERR_NOT_PARTICIPANT');
+reset role;
+
 -- ===== Sair do grupo e desfazer amizade =====
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
 set role authenticated;

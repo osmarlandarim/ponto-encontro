@@ -38,10 +38,11 @@ const CAMPOS = `id, organizer_id, title, description, starts_at, ends_at, alert_
   duration_minutes, end_mode,
   event_participants(user_id, rsvp, readiness, readiness_updated_at, muted, distance_km, profiles(display_name, avatar_url))`;
 
-/** Eventos de que participo, dos últimos 30 dias em diante. */
-export async function listarEventos(): Promise<Evento[]> {
+/** Eventos de que participo, dos últimos 30 dias em diante, menos os que tirei da lista. */
+export async function listarEventos(eu: string): Promise<Evento[]> {
   const desde = new Date(Date.now() - 30 * 86_400_000).toISOString();
-  const { data, error } = await supabase.from('events').select(CAMPOS)
+  const { data, error } = await supabase.from('events').select(`${CAMPOS}, meu:event_participants!inner(hidden)`)
+    .eq('meu.user_id', eu).eq('meu.hidden', false)
     .gte('ends_at', desde).order('starts_at', { ascending: true });
   if (error) throw error;
   return (data ?? []) as unknown as Evento[];

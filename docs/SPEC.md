@@ -185,6 +185,7 @@ Erros comuns a todas as funções do app: `ERR_NOT_AUTHENTICATED`, `ERR_ACCOUNT_
 | `set_rsvp(p_event, p_rsvp)` | participante | Altera o RSVP, grava o histórico e aplica R-08. | `ERR_INVALID_RSVP`, `ERR_NOT_PARTICIPANT`, `ERR_EVENT_CANCELLED`, `ERR_EVENT_PAST` |
 | `set_readiness(p_event, p_status, p_distance_km?)` | participante | Altera a prontidão (seção 4.2), grava o histórico e aplica R-18. | `ERR_INVALID_TRANSITION`, `ERR_NOT_PARTICIPANT`, `ERR_NOT_CONFIRMED`, `ERR_EVENT_CANCELLED`, `ERR_WINDOW_CLOSED`, `ERR_INVALID_DISTANCE` |
 | `depart_late(p_event)` | participante | Botão "Saí atrasado" (R-18): confirma a pessoa se preciso (sem push de prontidão), marca "A caminho" e avisa os confirmados. | `ERR_NOT_PARTICIPANT`, `ERR_EVENT_CANCELLED`, `ERR_WINDOW_CLOSED`, `ERR_TOO_EARLY` (antes de `timeout_at`: usar `set_readiness`), `ERR_INVALID_TRANSITION` (já está no ponto ou finalizou) |
+| `set_event_hidden(p_event, p_hidden = true)` | participante | Tira o evento da minha lista (ou devolve). Não apaga nada nem muda o histórico dos outros (migration 011). | `ERR_NOT_PARTICIPANT` |
 | `register_push_token(p_token, p_platform)` | `authenticated` | Upsert do token. Se o aparelho trocar de conta, o token passa para o novo usuário. | `ERR_INVALID_TOKEN` |
 | `unregister_push_token(p_token)` | `authenticated` | Desativa o token. Chamar ao sair da conta. | — |
 | `delete_my_account()` | `authenticated` | Seção 10.3 | — |
@@ -377,7 +378,7 @@ O histórico de status e as participações passadas são mantidos, ligados ao p
 | T1 | Boas-vindas / Login | "Entrar com Google" e "Entrar com e-mail" |
 | T2 | E-mail | Entrar, criar conta, esqueci a senha |
 | T3 | Completar perfil | Nome, foto (opcional) e fuso (detectado). Aparece só se faltar nome. |
-| T4 | Início | Convites pendentes (eventos, grupos e pedidos de amizade), próximos eventos (com o próprio RSVP e status), eventos passados recentes e o botão "Criar evento". |
+| T4 | Início | Convites pendentes (eventos, grupos e pedidos de amizade), próximos eventos (com o próprio RSVP e status), eventos passados recentes e o botão "Criar evento". Deslizar o cartão para a direita edita (organizador, antes do início); para a esquerda, exclui da lista: antes do início, o organizador cancela o evento e o convidado responde "Não vou"; depois, só esconde. O toque longo mostra as mesmas opções. |
 | T5 | Criar / editar evento | Título, data e hora, ponto de encontro (nome e link do mapa, ou um pino), antecedência do alerta, prazo para responder, duração estimada (padrão 6 h), encerramento (automático pela duração, padrão, ou manual com limite de 24 h) e política de timeout (padrão: só sinalizar). Durante o pedal, só a duração e o modo de encerramento podem mudar. |
 | T6 | Convidar | Escolher um grupo e/ou amigos (com busca), mais o link, o botão de compartilhar (WhatsApp em destaque) e copiar link. Aparece depois de criar o evento e no painel para o organizador, até o início. |
 | T7 | Convite recebido | Dados do evento e os botões Confirmado, Talvez e Recusado. |

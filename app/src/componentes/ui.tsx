@@ -211,14 +211,16 @@ export function Chip({
 }
 
 // ------------------------------------------------------------------ Cartão e lista
-export function Cartao({ children, style, onPress }: { children: ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void }) {
+export function Cartao({ children, style, onPress, onLongPress, accessibilityHint }: {
+  children: ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void; onLongPress?: () => void; accessibilityHint?: string;
+}) {
   const c = useCores();
   const base: ViewStyle = {
     backgroundColor: c.superficie, borderWidth: 1, borderColor: c.borda, borderRadius: raio.md, padding: esp[4], gap: esp[3],
   };
   if (!onPress) return <View style={[base, style]}>{children}</View>;
   return (
-    <Pressable onPress={onPress} accessibilityRole="button"
+    <Pressable onPress={onPress} onLongPress={onLongPress} accessibilityRole="button" accessibilityHint={accessibilityHint}
       style={({ pressed }) => [base, { opacity: pressed ? 0.8 : 1 }, style]}>
       {children}
     </Pressable>

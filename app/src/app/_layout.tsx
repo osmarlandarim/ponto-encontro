@@ -2,6 +2,7 @@
 import { useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import { Stack, router } from 'expo-router';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import * as SystemUI from 'expo-system-ui';
@@ -28,9 +29,11 @@ export default function Raiz() {
 
   if (!pronto) return null;
   return (
-    <ProvedorSessao>
-      <Navegacao />
-    </ProvedorSessao>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <ProvedorSessao>
+        <Navegacao />
+      </ProvedorSessao>
+    </GestureHandlerRootView>
   );
 }
 

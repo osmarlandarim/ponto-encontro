@@ -1,8 +1,10 @@
 // T4 · Início: convites, próximos eventos e passados.
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, View } from 'react-native';
+import { Alert, Pressable, RefreshControl, View } from 'react-native';
+import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { router, useFocusEffect } from 'expo-router';
-import { Plus } from 'lucide-react-native';
+import { Pencil, Plus, Trash2, type LucideIcon } from 'lucide-react-native';
+import { supabase } from '../../supabase';
 import { useMeuId } from '../../sessao';
 import { encerrado, listarEventos, resumo, type Evento } from '../../eventos';
 import { dia, hora, mensagemDeErro } from '../../formato';
@@ -24,14 +26,14 @@ export default function Eventos() {
   const carregar = useCallback(async () => {
     setCarregando(true);
     try {
-      setEventos(await listarEventos());
+      setEventos(await listarEventos(eu));
       setAgora(Date.now());
       setErro('');
     } catch (e) {
       setErro(mensagemDeErro(e));
     }
     setCarregando(false);
-  }, []);
+  }, [eu]);
 
   useFocusEffect(useCallback(() => { carregar(); }, [carregar]));
 
@@ -46,6 +48,61 @@ export default function Eventos() {
     return [...porDia.entries()];
   }, [eventos, aba, agora]);
 
+  function editar(e: Evento) {
+    router.push({ pathname: '/novo-evento', params: { editar: e.id } });
+  }
+
+  // "Excluir" não apaga: tira da minha lista. Antes do início, o organizador
+  // cancela (avisa todos) e o convidado responde "Não vou".
+  function excluir(e: Evento) {
+    const comecou = agora >= new Date(e.starts_at).getTime();
+    const aberto = !comecou && e.status === 'scheduled';
+    const organizador = e.organizer_id === eu;
+    const meu = e.event_participants.find((p) => p.user_id === eu);
+    const esconder = () => supabase.rpc('set_event_hidden', { p_event: e.id, p_hidden: true });
+
+    let titulo: string, texto: string, botao: string;
+    let passos: (() => PromiseLike<{ error: unknown }>)[];
+    if (aberto && organizador) {
+      titulo = 'Excluir o evento?';
+      texto = 'O evento será cancelado e todos os convidados recebem um aviso.';
+      botao = 'Cancelar e excluir';
+      passos = [() => supabase.rpc('cancel_event', { p_event: e.id }), esconder];
+    } else if (aberto && meu?.rsvp !== 'declined') {
+      titulo = 'Tirar da sua lista?';
+      texto = 'Você responde "Não vou" e o organizador fica sabendo.';
+      botao = 'Não vou e excluir';
+      passos = [() => supabase.rpc('set_rsvp', { p_event: e.id, p_rsvp: 'declined' }), esconder];
+    } else {
+      titulo = 'Tirar da sua lista?';
+      texto = 'O evento some só para você. Os outros participantes continuam vendo.';
+      botao = 'Excluir';
+      passos = [esconder];
+    }
+    Alert.alert(titulo, texto, [
+      { text: 'Voltar', style: 'cancel' },
+      {
+        text: botao, style: 'destructive', onPress: async () => {
+          for (const p of passos) {
+            const { error } = await p();
+            if (error) { setErro(mensagemDeErro(error)); return; }
+          }
+          setEventos((l) => l && l.filter((x) => x.id !== e.id));
+        },
+      },
+    ]);
+  }
+
+  // Toque longo: as mesmas ações do deslizar (também para leitor de tela)
+  function opcoes(e: Evento) {
+    const podeEditar = e.organizer_id === eu && e.status === 'scheduled' && agora < new Date(e.starts_at).getTime();
+    Alert.alert(e.title, undefined, [
+      { text: 'Voltar', style: 'cancel' },
+      ...(podeEditar ? [{ text: 'Editar', onPress: () => editar(e) }] : []),
+      { text: 'Excluir', style: 'destructive' as const, onPress: () => excluir(e) },
+    ]);
+  }
+
   return (
     <View style={{ flex: 1, backgroundColor: c.fundo }}>
       <Tela titulo="Eventos" refreshControl={<RefreshControl refreshing={carregando} onRefresh={carregar} />}>
@@ -59,7 +116,28 @@ export default function Eventos() {
         {grupos.map(([d, lista]) => (
           <View key={d} style={{ gap: esp[3] }}>
             <Secao>{d}</Secao>
-            {lista.map((e) => <CartaoEvento key={e.id} evento={e} eu={eu} agora={agora} />)}
+            {lista.map((e) => {
+              const podeEditar = e.organizer_id === eu && e.status === 'scheduled' && agora < new Date(e.starts_at).getTime();
+              return (
+                <Swipeable
+                  key={e.id}
+                  friction={2}
+                  overshootLeft={false}
+                  overshootRight={false}
+                  containerStyle={{ borderRadius: raio.md }}
+                  renderLeftActions={podeEditar ? (_p, _t, m) => (
+                    <AcaoDeslizar texto="Editar" Icone={Pencil} cor={c.destaque} corTexto={c.sobreDestaque}
+                      onPress={() => { m.close(); editar(e); }} />
+                  ) : undefined}
+                  renderRightActions={(_p, _t, m) => (
+                    <AcaoDeslizar texto="Excluir" Icone={Trash2} cor={c.perigo} corTexto={c.fundo}
+                      onPress={() => { m.close(); excluir(e); }} />
+                  )}
+                >
+                  <CartaoEvento evento={e} eu={eu} agora={agora} onLongPress={() => opcoes(e)} />
+                </Swipeable>
+              );
+            })}
           </View>
         ))}
       </Tela>
@@ -68,6 +146,21 @@ export default function Eventos() {
           style={{ shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 4 }} />
       </View>
     </View>
+  );
+}
+
+function AcaoDeslizar({ texto, Icone, cor, corTexto, onPress }: {
+  texto: string; Icone: LucideIcon; cor: string; corTexto: string; onPress: () => void;
+}) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={texto}
+      style={({ pressed }) => ({
+        width: 96, alignItems: 'center', justifyContent: 'center', gap: esp[1],
+        backgroundColor: cor, opacity: pressed ? 0.8 : 1,
+      })}>
+      <Icone size={22} color={corTexto} />
+      <Texto estilo="rotulo" cor={corTexto}>{texto}</Texto>
+    </Pressable>
   );
 }
 
@@ -92,7 +185,7 @@ function Abas({ aba, onTrocar }: { aba: Aba; onTrocar: (a: Aba) => void }) {
   );
 }
 
-function CartaoEvento({ evento: e, eu, agora }: { evento: Evento; eu: string; agora: number }) {
+function CartaoEvento({ evento: e, eu, agora, onLongPress }: { evento: Evento; eu: string; agora: number; onLongPress?: () => void }) {
   const c = useCores();
   const meu = e.event_participants.find((p) => p.user_id === eu);
   const outros = e.event_participants.filter((p) => p.user_id !== eu && p.rsvp === 'confirmed');
@@ -115,6 +208,7 @@ function CartaoEvento({ evento: e, eu, agora }: { evento: Evento; eu: string; ag
 
   return (
     <Cartao onPress={() => router.push({ pathname: '/evento/[id]', params: { id: e.id } })}
+      onLongPress={onLongPress} accessibilityHint="Toque longo para editar ou excluir"
       style={cancelado ? { opacity: 0.7 } : undefined}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: esp[3] }}>
         <View style={{ flex: 1 }}>
