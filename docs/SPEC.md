@@ -30,7 +30,7 @@ App mobile (iOS e Android) que mostra, em tempo real, em que etapa cada particip
 - Exclusão de conta (LGPD).
 
 ### 2.2 Fora do MVP
-Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). Geofence, ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS. QR code de emergência (P15).
+Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). Geofence, ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS. QR code de emergência (P15). Lista do que levar e itens obrigatórios (P16).
 
 > As tabelas `external_connections` e `external_connection_tokens` (Strava) já existem no schema, mas não aparecem na interface no MVP.
 
@@ -454,6 +454,24 @@ Referência visual: o protótipo HTML do painel.
   - Quais campos entram no QR, com a pessoa marcando um por um. Por padrão, só nome e contatos, porque um QR impresso fica à vista de qualquer um.
   - Em B, se o link vale sempre ou só durante os eventos, e se pede uma confirmação ("Estou socorrendo esta pessoa") antes de mostrar os dados.
   - Por ser dado de saúde (LGPD art. 11), o aviso de consentimento precisa dizer que o QR fica fora do controle do app depois de impresso.
+
+- **P16 — Lista do que levar e itens obrigatórios.** Exemplo: pedal em que a pessoa vai de carro com a bike no rack e não pode esquecer capacete, sapatilha, GPS e a chave do rack. **Decidido:** as listas ficam no servidor (aparecem em qualquer aparelho), com cópia no celular para abrir sem sinal. Proposta em três partes:
+
+  1. **Minha lista (pessoal).**
+     - Listas modelo reutilizáveis ("Pedal de estrada", "Trilha com o carro"). O app pode sugerir modelos prontos para a pessoa editar.
+     - No painel do evento, a pessoa escolhe uma ou mais listas e vai marcando. A marcação vale só para aquele evento; no próximo, começa zerada.
+     - Pode haver itens só daquele evento, sem mexer no modelo.
+     - O push de prontidão ("Como você está?") mostra o progresso, por exemplo "Lista: 3 de 7", e o toque abre a lista.
+     - Ao marcar "A caminho" com itens faltando, um aviso leve: "Faltam: sapatilha, GPS. Sair mesmo assim?". Não impede de sair.
+  2. **Itens obrigatórios (definidos pelo organizador).** O app não confere se a pessoa levou: é um compromisso declarado.
+     - No criar/editar evento, a seção "Itens obrigatórios" (capacete, luz traseira...).
+     - Padrão do grupo: o grupo guarda os seus obrigatórios, que vêm preenchidos ao criar um evento para ele e podem ser ajustados. *A decidir:* entra junto ou depois dos obrigatórios por evento.
+     - Ao tocar em "Vou", a pessoa vê "Para participar é obrigatório levar: ..." e confirma com "Vou levar, confirmar". A tela do convite (T7) mostra os itens antes dos botões.
+     - Nesses eventos, o botão "Vou" da notificação de convite abre o app, para a pessoa ver os itens antes de confirmar.
+     - Os obrigatórios entram sozinhos na minha lista do evento, marcados como obrigatórios e sem poder remover.
+     - Ao marcar "A caminho" com um obrigatório desmarcado, o aviso é mais forte: "Capacete é obrigatório neste pedal. Sair mesmo assim?".
+     - Item novo depois da confirmação: quem já confirmou recebe "Novo item obrigatório: ..." e o item entra na lista; a pessoa continua confirmada.
+  3. **Itens do grupo ("Eu levo").** Coisas que basta uma pessoa levar (bomba, kit de primeiros socorros, câmara reserva, cooler). Qualquer participante adiciona ao evento, alguém toca em "Eu levo" e o nome aparece ao lado. Evita três bombas e nenhum kit. Fica para depois das partes 1 e 2, se o grupo sentir falta.
 
 ## 15. Plano de testes
 
