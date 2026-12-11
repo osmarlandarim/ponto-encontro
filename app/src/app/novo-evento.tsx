@@ -1,14 +1,15 @@
 // T5 + T6 · Criar ou editar evento (?editar=<id>) e convidar (grupo e/ou amigos).
 import { useEffect, useMemo, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { Alert, Platform, View } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import DateTimePicker, { DateTimePickerAndroid, type DateTimePickerEvent } from '@react-native-community/datetimepicker';
-import { Users } from 'lucide-react-native';
+import { Users, Vote, X } from 'lucide-react-native';
 import { supabase } from '../supabase';
 import { useMeuId } from '../sessao';
 import { dia, hora, mensagemDeErro } from '../formato';
 import { lerEvento, prazoPara, type Evento } from '../eventos';
-import { Aviso, Botao, Campo, CampoToque, Chip, Secao, Tela, Texto } from '../componentes/ui';
+import { Aviso, Botao, Campo, CampoToque, Cartao, Chip, Secao, Tela, Texto } from '../componentes/ui';
+import { FormVotacao, argumentosDaVotacao, novoRascunho, prazosPossiveis, type RascunhoVotacao } from '../componentes/formVotacao';
 import { esp } from '../tema';
 
 interface Amigo { user_id: string; display_name: string; avatar_url: string | null }
@@ -49,6 +50,9 @@ export default function NovoEvento() {
   const [erro, setErro] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [pickerIos, setPickerIos] = useState<'date' | 'time' | null>(null);
+  // Votações criadas junto com o evento (SPEC P17); no máximo 3
+  const [votacoes, setVotacoes] = useState<RascunhoVotacao[]>([]);
+  const [agora] = useState(() => Date.now());
 
   // Edição: preenche com o evento atual
   useEffect(() => {
@@ -103,6 +107,13 @@ export default function NovoEvento() {
     if (!titulo.trim()) return setErro('Dê um nome ao evento.');
     const mudouHorario = !original || new Date(original.starts_at).getTime() !== quando.getTime();
     if (mudouHorario && quando.getTime() < Date.now() + 10 * 60_000) return setErro('Escolha um horário daqui a pelo menos 10 minutos.');
+    // Votações: confere antes de criar o evento, para não deixar nada pela metade
+    const argsVotacoes: Record<string, unknown>[] = [];
+    for (const v of original ? [] : votacoes) {
+      const r = argumentosDaVotacao(v, quando, Date.now());
+      if ('erro' in r) return setErro(r.erro);
+      argsVotacoes.push(r.args);
+    }
     setSalvando(true);
     try {
       const campos = {
@@ -149,7 +160,14 @@ export default function NovoEvento() {
         });
         if (e2) throw e2;
       }
+      // Depois dos convites: quem foi convidado recebe "Vote: ..."
+      const falhas: string[] = [];
+      for (const a of argsVotacoes) {
+        const { error: e3 } = await supabase.rpc('create_poll', { p_event: evento, ...a });
+        if (e3) falhas.push(`${a.p_title}: ${mensagemDeErro(e3)}`);
+      }
       router.dismissTo({ pathname: '/evento/[id]', params: { id: evento } });
+      if (falhas.length) Alert.alert('Evento criado, mas uma votação não', `${falhas.join('\n')}\n\nCrie de novo pelo painel do evento.`);
     } catch (e) {
       setErro(mensagemDeErro(e));
       setSalvando(false);
@@ -210,6 +228,35 @@ export default function NovoEvento() {
           ))}
         </View>
       ) : null}
+
+      <Secao>Decidir em grupo</Secao>
+      {original ? (
+        <Texto suave>As votações deste evento ficam no painel dele.</Texto>
+      ) : (
+        <>
+          <Texto estilo="legenda" suave>
+            Opcional. Sem votação, a rota e o ponto ficam como você descreveu. Com votação, o grupo escolhe entre as opções até o prazo.
+          </Texto>
+          {votacoes.map((v, i) => (
+            <Cartao key={i}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Texto estilo="subtitulo">{`Votação ${i + 1}`}</Texto>
+                <Botao titulo="Tirar" Icone={X} compacto tipo="discreto" onPress={() => setVotacoes((vs) => vs.filter((_, j) => j !== i))} />
+              </View>
+              <FormVotacao valor={v} inicio={quando} agora={agora}
+                onChange={(n) => setVotacoes((vs) => vs.map((x, j) => (j === i ? n : x)))} />
+            </Cartao>
+          ))}
+          {votacoes.length < 3 ? (
+            prazosPossiveis(quando, agora).length === 0 ? (
+              <Texto estilo="legenda" suave>Para ter votação, o evento precisa começar daqui a mais de 4 h.</Texto>
+            ) : (
+              <Botao titulo={votacoes.length ? 'Adicionar outra votação' : 'Adicionar votação'} Icone={Vote} tipo="secundario"
+                onPress={() => setVotacoes((vs) => [...vs, { ...novoRascunho(), tipo: vs.some((x) => x.tipo === 'route') ? 'meeting_point' : 'route' }])} />
+            )
+          ) : null}
+        </>
+      )}
 
       {erro ? <Aviso texto={erro} erro /> : null}
       <Botao largo carregando={salvando} onPress={criar}

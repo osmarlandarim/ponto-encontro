@@ -475,7 +475,7 @@ Referência visual: o protótipo HTML do painel.
 
 - **P17 — Votações do grupo (rota e outras decisões). Feito na migration 013.** O organizador escolhe, por evento, como cada ponto fica decidido:
   - **Definido** (como hoje), o caminho simples e o padrão: o evento sem votação;
-  - **Votação**, para o grupo escolher. Ela é criada no painel ("Criar votação") e cada evento tem no máximo 3.
+  - **Votação**, para o grupo escolher. Ela é criada no Novo evento (seção "Decidir em grupo", junto com o evento) ou depois, no painel ("Criar votação"). Cada evento tem no máximo 3.
 
   **Decidido e feito:**
   - **Tipos.** A votação é genérica: Rota, Ponto de encontro, Parada ou Outra decisão (com nome livre). Votação de data e horário fica para depois: o alerta e o prazo dependem do horário, então ela exige um evento "rascunho" sem horário fixo.
