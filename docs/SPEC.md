@@ -493,6 +493,7 @@ Referência visual: o protótipo HTML do painel.
     - escolhem qualquer opção como final, mesmo depois de fechada, até o fim do evento (palavra final);
     - apagam a votação.
   - **No prazo** (`run_poll_tasks`, chamado pelo worker a cada minuto), vence a mais votada. Empate ou nenhum voto fecha sem vencedora e avisa quem decide.
+  - **Convite com votação aberta** (migration 014): o push de convite diz "Tem votação: Rota." A lista é montada na hora do envio, então vale para quem é convidado depois.
   - **Avisos:**
 
     | Push | Quem recebe | Quando |

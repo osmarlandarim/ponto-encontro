@@ -322,3 +322,12 @@ Deno.test("despachar roda as tarefas das votações", async () => {
   assertEquals(b.votacoes, 1);
   assertEquals(r.votacoes, 0);
 });
+
+Deno.test("convite avisa das votações abertas", () => {
+  const sem = montarConteudo(entrega({ kind: "event_invite", subject_name: "Ana" }));
+  assertEquals(sem.body.includes("votação"), false);
+  const uma = montarConteudo(entrega({ kind: "event_invite", subject_name: "Ana", payload: { polls: ["Rota"] } }));
+  assertEquals(uma.body.endsWith(". Tem votação: Rota. Você vai?"), true);
+  const duas = montarConteudo(entrega({ kind: "event_invite", subject_name: "Ana", payload: { polls: ["Rota", "Parada do café"] } }));
+  assertEquals(duas.body.includes("Tem votação: Rota e Parada do café."), true);
+});

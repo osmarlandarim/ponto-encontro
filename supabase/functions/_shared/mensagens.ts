@@ -25,6 +25,7 @@ export interface DadosVotacao {
   votes?: number;
   manual?: boolean;
   no_votes?: boolean;
+  polls?: string[];     // event_invite: votações abertas do evento
 }
 
 /** Uma linha devolvida por claim_push_batch. */
@@ -93,6 +94,14 @@ export function dia(iso: string, tz: string): string {
     day: "2-digit",
     month: "2-digit",
   }).format(new Date(iso));
+}
+
+/** " Tem votação: Rota e Parada do café." (vazio se não houver) */
+export function votacoesAbertas(titulos: string[] | null | undefined): string {
+  const t = (titulos ?? []).filter(Boolean);
+  if (t.length === 0) return "";
+  const lista = t.length === 1 ? t[0] : `${t.slice(0, -1).join(", ")} e ${t[t.length - 1]}`;
+  return ` Tem votação: ${lista}.`;
 }
 
 /** O que o aviso do grupo diz de quem mudou de status. */
@@ -171,7 +180,7 @@ export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
     case "event_invite":
       return {
         title: `${quem} convidou você`,
-        body: `${titulo}, ${dia(e.starts_at!, tz)} às ${hora(e.starts_at!, tz)}. Você vai?`,
+        body: `${titulo}, ${dia(e.starts_at!, tz)} às ${hora(e.starts_at!, tz)}.${votacoesAbertas(e.payload?.polls)} Você vai?`,
         data: { kind: e.kind, event_id: e.event_id! },
         sound: "default",
         categoryId: "invite",           // botões Vou, Talvez e Não vou (app/src/notificacoes.ts)

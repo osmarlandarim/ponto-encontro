@@ -598,6 +598,16 @@ select pg_temp.ok((select count(*)=3 from poll_options where poll_id=(select v::
                   and (select count(*)=2 from poll_votes where option_id=(select v::uuid from ctx where k='o3'))
                   and (select count(*)=0 from poll_suggestions), 'sugestão virou opção com os 2 votos');
 reset role;
+-- Convite enviado com votação aberta leva os títulos (014)
+update event_participants set rsvp = 'invited' where event_id=(select v::uuid from ctx where k='e8') and user_id='00000000-0000-0000-0000-00000000000c';
+insert into push_deliveries (event_id, user_id, kind, dedupe_key)
+values ((select v::uuid from ctx where k='e8'), '00000000-0000-0000-0000-00000000000c', 'event_invite', 'teste-014');
+set role service_role;
+create temp table convite_votacao as select * from claim_push_batch(100) where kind='event_invite';
+reset role;
+select pg_temp.ok((select count(*)=1 and bool_and(payload->'polls' = '["Rota"]'::jsonb) from convite_votacao), 'convite leva a votação aberta');
+update event_participants set rsvp = 'maybe' where event_id=(select v::uuid from ctx where k='e8') and user_id='00000000-0000-0000-0000-00000000000c';
+
 -- "Outra" desligada
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
 set role authenticated;
