@@ -13,7 +13,8 @@ Navegação com Expo Router (rotas em [src/app](src/app)) e o visual do design s
 | [(abas)/pessoas.tsx](src/app/(abas)/pessoas.tsx) | T12/T13 · Amigos, pedidos, grupos e convites de grupo |
 | [(abas)/perfil.tsx](src/app/(abas)/perfil.tsx) | T10 · Nome, notificações, sair e excluir conta |
 | [evento/[id].tsx](src/app/evento/[id].tsx) | T7/T8 · Painel: contagem, resumo, RSVP, meu status e a lista em tempo real |
-| [novo-evento.tsx](src/app/novo-evento.tsx) | T5/T6 · Criar evento e convidar grupo ou amigos (modal) |
+| [novo-evento.tsx](src/app/novo-evento.tsx) | T5/T6 · Criar ou editar (`?editar=<id>`) evento e convidar grupo ou amigos (modal) |
+| [convite/[codigo].tsx](src/app/convite/[codigo].tsx) | T7 · Convite por link (`ponto://convite/<codigo>`), com ou sem login |
 
 - As 3 abas são nativas (`expo-router/native-tabs`); o painel e o modal ficam na pilha raiz, por cima das abas.
 - [index.ts](index.ts) carrega a tarefa de notificação ([src/tarefaNotificacao.ts](src/tarefaNotificacao.ts)) antes do router: no Android ela trata os botões do push com o app fechado.

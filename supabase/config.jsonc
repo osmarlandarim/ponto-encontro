@@ -485,7 +485,8 @@
   "functions": {
     "dispatch-jobs": { "verify_jwt": false },
     "push-receipts": { "verify_jwt": false },
-    "delete-account": { "verify_jwt": false }
+    "delete-account": { "verify_jwt": false },
+    "convite": { "verify_jwt": false }
   },
 
   "analytics": {

@@ -1,0 +1,56 @@
+// Link de convite provisório (SPEC 11), até existir o domínio próprio.
+//   GET /functions/v1/convite/e/<invite_code>
+// No Android, redireciona para o app (ponto://convite/<code>) com um
+// "intent:" do Chrome; sem o app instalado, o Chrome segue para o
+// browser_fallback_url, que mostra um texto explicando.
+// Em outros aparelhos, devolve o texto direto. O Supabase não serve HTML
+// no domínio padrão das funções, por isso não há página aqui: a página web
+// (com prévia no WhatsApp) vem com o domínio próprio.
+
+export const PACOTE = "br.com.ponto.app";
+const CODIGO = /^[0-9A-Za-z]{22}$/;
+
+/** Monta a resposta para um caminho e um User-Agent (separado para testar). */
+export function responder(url: URL, userAgent: string): Response {
+  const partes = url.pathname.split("/").filter(Boolean);
+  const i = partes.lastIndexOf("e");
+  const codigo = i >= 0 ? partes[i + 1] ?? "" : "";
+
+  if (!CODIGO.test(codigo)) {
+    return texto(404, "Convite não encontrado. Confira se o link veio completo.");
+  }
+  if (url.searchParams.has("sem_app")) {
+    return texto(200,
+      "Este convite abre no app Ponto, que ainda não está instalado neste celular.\n" +
+      "Peça o link de instalação a quem te convidou e depois toque no convite de novo.");
+  }
+  if (/Android/i.test(userAgent)) {
+    const volta = new URL(url);
+    volta.searchParams.set("sem_app", "1");
+    const intent = `intent://convite/${codigo}#Intent;scheme=ponto;package=${PACOTE};` +
+      `S.browser_fallback_url=${encodeURIComponent(volta.toString())};end`;
+    return new Response(null, { status: 302, headers: { Location: intent, "Cache-Control": "no-store" } });
+  }
+  return texto(200,
+    "Este convite abre no app Ponto. Por enquanto o app está disponível só para Android.\n" +
+    "Abra este link num celular Android com o Ponto instalado.");
+}
+
+function texto(status: number, corpo: string): Response {
+  return new Response(corpo, {
+    status,
+    headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+  });
+}
+
+if (import.meta.main) {
+  Deno.serve((req) => {
+    if (req.method !== "GET" && req.method !== "HEAD") return texto(405, "Use GET.");
+    // Atrás do gateway do Supabase o host de req.url é interno: usa o público.
+    const url = new URL(req.url);
+    const publico = Deno.env.get("SUPABASE_URL");
+    const base = publico ? new URL(publico) : url;
+    const final = new URL(`${base.origin}/functions/v1${url.pathname.replace(/^\/functions\/v1/, "")}${url.search}`);
+    return responder(final, req.headers.get("user-agent") ?? "");
+  });
+}

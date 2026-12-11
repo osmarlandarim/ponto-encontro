@@ -1,14 +1,15 @@
 // T8 · Painel do evento: contagem, resumo, meu status e a lista em tempo real.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, RefreshControl, View } from 'react-native';
-import { Stack, useLocalSearchParams } from 'expo-router';
-import { Bell, BellOff, MapPin } from 'lucide-react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, RefreshControl, View } from 'react-native';
+import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { Ban, Bell, BellOff, Flag, MapPin, Navigation, Pencil, Plus, Share2 } from 'lucide-react-native';
 import { supabase } from '../../supabase';
 import { useMeuId } from '../../sessao';
 import { encerrado, lerEvento, nomeDe, resumo, type Evento, type Participante } from '../../eventos';
 import { contagem, dia, ha, hora, mensagemDeErro } from '../../formato';
 import { ORDEM, type Escolhivel, type Prontidao, type Rsvp } from '../../status';
-import { Aviso, Botao, Cartao, ItemLista, Lista, Secao, Tela, Texto, Vazio } from '../../componentes/ui';
+import { Aviso, Botao, Campo, Cartao, ItemLista, Lista, Secao, Tela, Texto, Vazio } from '../../componentes/ui';
+import { compartilharConvite } from '../../convite';
 import { EscolhaStatus, SeloStatus } from '../../componentes/status';
 import { esp, raio, useCores } from '../../tema';
 
@@ -71,6 +72,39 @@ export default function Painel() {
     else carregar();
   }
 
+  // RPC simples com erro na tela; recarrega no fim
+  async function acao(fn: () => PromiseLike<{ error: unknown }>) {
+    setEnviando(true);
+    const { error } = await fn();
+    setEnviando(false);
+    if (error) setErro(mensagemDeErro(error));
+    else { setErro(''); carregar(); }
+  }
+
+  function cancelarEvento() {
+    if (!evento) return;
+    Alert.alert('Cancelar o evento?', 'Todos os convidados recebem um aviso de cancelamento. Isso não pode ser desfeito.', [
+      { text: 'Voltar', style: 'cancel' },
+      { text: 'Cancelar evento', style: 'destructive', onPress: () => acao(() => supabase.rpc('cancel_event', { p_event: evento.id })) },
+    ]);
+  }
+
+  function encerrarEvento() {
+    if (!evento) return;
+    Alert.alert('Encerrar o evento?', 'O painel fica só para leitura e ninguém muda mais o status.', [
+      { text: 'Voltar', style: 'cancel' },
+      { text: 'Encerrar', style: 'destructive', onPress: () => acao(() => supabase.rpc('finish_event', { p_event: evento.id })) },
+    ]);
+  }
+
+  // Estende a duração em 1 h (máximo de 24 h no banco)
+  function estender() {
+    if (!evento) return;
+    acao(() => supabase.rpc('update_event', {
+      p_event: evento.id, p_patch: { duration_minutes: Math.min(1440, evento.duration_minutes + 60) },
+    }));
+  }
+
   // Avisos do grupo deste evento (SPEC 9.1.2): silenciar ou voltar a receber
   async function trocarSilencio() {
     if (!evento || !eu_) return;
@@ -100,6 +134,10 @@ export default function Painel() {
   const fim = encerrado(evento, agora);
   const cancelado = evento.status === 'cancelled';
   const podeSilenciar = !fim && !!eu_ && (eu_.rsvp === 'confirmed' || eu_.rsvp === 'maybe');
+  const organizador = evento.organizer_id === eu;
+  const depoisDoPrazo = agora >= new Date(evento.timeout_at).getTime();
+  const saiuAtrasado = !fim && !!eu_ && depoisDoPrazo
+    && !(eu_.rsvp === 'confirmed' && eu_.readiness && ['on_the_way', 'arrived', 'finished'].includes(eu_.readiness));
   const janelaAberta = !fim && (agora >= new Date(evento.alert_at).getTime() || !!eu_?.readiness);
 
   return (
@@ -122,6 +160,20 @@ export default function Painel() {
         : fim ? <Aviso texto={`Evento encerrado. O painel fica só para leitura.`} />
         : null}
 
+      {organizador && !fim && agora < inicio ? (
+        <Botao titulo="Compartilhar convite" Icone={Share2} largo onPress={() => compartilharConvite(evento).catch(() => undefined)} />
+      ) : null}
+
+      {saiuAtrasado ? (
+        <Cartao>
+          <View style={{ gap: esp[3] }}>
+            <Texto>O prazo para responder passou. Se você ainda vai, avise o grupo para combinarem onde se encontrar.</Texto>
+            <Botao titulo="Saí atrasado" Icone={Navigation} largo carregando={enviando}
+              onPress={() => acao(() => supabase.rpc('depart_late', { p_event: evento.id }))} />
+          </View>
+        </Cartao>
+      ) : null}
+
       {!fim && eu_ && eu_.rsvp !== 'confirmed' && agora < inicio ? (
         <View style={{ gap: esp[3] }}>
           <Secao>{eu_.rsvp === 'invited' ? 'Você vai?' : 'Sua resposta'}</Secao>
@@ -139,11 +191,73 @@ export default function Painel() {
           {janelaAberta
             ? <EscolhaStatus atual={eu_.readiness} onEscolher={escolherStatus} />
             : <Texto suave>Você poderá marcar seu status a partir das {hora(evento.alert_at)}, quando chega o alerta.</Texto>}
+          {janelaAberta && eu_.readiness && ['on_the_way', 'arrived', 'finished'].includes(eu_.readiness)
+            ? <Finalizei participante={eu_} enviando={enviando}
+                onEnviar={(km) => acao(() => supabase.rpc('set_readiness', { p_event: evento.id, p_status: 'finished', p_distance_km: km }))} />
+            : null}
         </View>
       ) : null}
 
       <Participantes evento={evento} agora={agora} eu={eu} />
+
+      {organizador && !fim ? (
+        <View style={{ gap: esp[3] }}>
+          <Secao>Organização</Secao>
+          {agora < inicio ? (
+            <>
+              <Botao titulo="Editar evento" Icone={Pencil} tipo="secundario" largo
+                onPress={() => router.push({ pathname: '/novo-evento', params: { editar: evento.id } })} />
+              <Botao titulo="Cancelar evento" Icone={Ban} tipo="perigo" largo disabled={enviando} onPress={cancelarEvento} />
+            </>
+          ) : (
+            <>
+              <Texto estilo="legenda" suave>
+                Termina às {hora(evento.ends_at)}{evento.end_mode === 'manual' ? ' se você não encerrar antes' : ''}.
+              </Texto>
+              {evento.duration_minutes < 1440 ? (
+                <Botao titulo="Estender 1 h" Icone={Plus} tipo="secundario" largo disabled={enviando} onPress={estender} />
+              ) : null}
+              <Botao titulo="Encerrar evento" Icone={Flag} tipo="perigo" largo disabled={enviando} onPress={encerrarEvento} />
+            </>
+          )}
+        </View>
+      ) : null}
     </Tela>
+  );
+}
+
+/** "Finalizei" (R-ST3), com a distância opcional. Reenviar corrige o km. */
+function Finalizei({ participante: p, enviando, onEnviar }: {
+  participante: Participante; enviando: boolean; onEnviar: (km: number | null) => void;
+}) {
+  const feito = p.readiness === 'finished';
+  const [aberto, setAberto] = useState(false);
+  const [km, setKm] = useState(p.distance_km != null ? String(p.distance_km).replace('.', ',') : '');
+  const valor = km.trim() ? Number(km.replace(',', '.')) : null;
+  const invalido = valor !== null && (!Number.isFinite(valor) || valor <= 0 || valor > 500);
+
+  if (!aberto) {
+    return feito ? (
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: esp[3] }}>
+        <SeloStatus status="finished" texto={p.distance_km != null ? `Finalizei · ${String(p.distance_km).replace('.', ',')} km` : 'Finalizei'} />
+        <Botao titulo={p.distance_km != null ? 'Corrigir km' : 'Informar km'} tipo="discreto" compacto onPress={() => setAberto(true)} />
+      </View>
+    ) : <Botao titulo="Finalizei" tipo="secundario" largo onPress={() => setAberto(true)} />;
+  }
+  return (
+    <Cartao>
+      <View style={{ gap: esp[3] }}>
+        <Campo rotulo="Distância em km (opcional)" value={km} onChangeText={setKm} keyboardType="decimal-pad" placeholder="42,5"
+          ajuda={invalido ? 'Digite um número entre 0 e 500.' : undefined} />
+        <View style={{ flexDirection: 'row', gap: esp[2] }}>
+          <View style={{ flex: 1 }}><Botao titulo="Voltar" tipo="secundario" largo onPress={() => setAberto(false)} /></View>
+          <View style={{ flex: 1 }}>
+            <Botao titulo={feito ? 'Salvar' : 'Finalizei'} largo carregando={enviando} disabled={invalido}
+              onPress={() => { onEnviar(valor); setAberto(false); }} />
+          </View>
+        </View>
+      </View>
+    </Cartao>
   );
 }
 

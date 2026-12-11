@@ -20,6 +20,13 @@ export function dia(iso: string | Date, agora = new Date()): string {
   return `${semana[0].toUpperCase()}${semana.slice(1).replace('-feira', '')}, ${resto}`;
 }
 
+/** "sábado, 12 dez", sem "Hoje"/"Amanhã" (para textos lidos depois, como o convite). */
+export function data(iso: string | Date): string {
+  const d = new Date(iso);
+  const semana = d.toLocaleDateString('pt-BR', { weekday: 'long' }).replace('-feira', '');
+  return `${semana}, ${d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' }).replace('.', '')}`;
+}
+
 /** "agora", "há 3 min", "há 2 h", "há 3 dias". */
 export function ha(iso: string, agora = Date.now()): string {
   const min = Math.max(0, Math.round((agora - new Date(iso).getTime()) / 60_000));
@@ -46,6 +53,14 @@ const ERROS: Record<string, string> = {
   ERR_EVENT_ENDED: 'Este evento já foi encerrado.',
   ERR_EVENT_CANCELLED: 'Este evento foi cancelado.',
   ERR_EVENT_PAST: 'Este evento já começou.',
+  ERR_INVITE_NOT_FOUND: 'Convite não encontrado. Confira se o link veio completo.',
+  ERR_EVENT_NOT_STARTED: 'Só dá para encerrar depois do início.',
+  ERR_TOO_EARLY: 'O prazo para responder ainda não passou: marque "A caminho" no seu status.',
+  ERR_INVALID_DISTANCE: 'Digite uma distância entre 0 e 500 km.',
+  ERR_NOT_ORGANIZER: 'Só o organizador pode fazer isso.',
+  ERR_INVALID_DURATION: 'A duração precisa ficar entre 30 min e 24 h.',
+  ERR_INVALID_WINDOW: 'O alerta precisa ser entre 5 min e 3 h antes, com prazo de resposta menor que a antecedência.',
+  ERR_INVALID_FIELD: 'Não foi possível salvar essa alteração.',
   ERR_WINDOW_CLOSED: 'O status abre no horário do alerta e fecha quando o evento encerra.',
   ERR_NOT_PARTICIPANT: 'Você não participa deste evento.',
   ERR_NOT_CONFIRMED: 'Confirme presença antes de marcar o status.',

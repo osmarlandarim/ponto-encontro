@@ -7,7 +7,8 @@ export interface Participante {
   rsvp: Rsvp;
   readiness: Prontidao | null;
   readiness_updated_at: string | null;
-  muted: boolean;             // silenciou os avisos do grupo deste evento
+  muted: boolean;
+  distance_km: number | null;  // "Finalizei" com km             // silenciou os avisos do grupo deste evento
   profiles: { display_name: string; avatar_url: string | null } | null;
 }
 
@@ -24,12 +25,18 @@ export interface Evento {
   latitude: number | null;
   longitude: number | null;
   status: 'scheduled' | 'cancelled' | 'finished';
+  invite_code: string;
+  alert_lead_minutes: number;
+  response_timeout_minutes: number;
+  duration_minutes: number;
+  end_mode: 'auto' | 'manual';
   event_participants: Participante[];
 }
 
 const CAMPOS = `id, organizer_id, title, description, starts_at, ends_at, alert_at, timeout_at,
-  location_name, latitude, longitude, status,
-  event_participants(user_id, rsvp, readiness, readiness_updated_at, muted, profiles(display_name, avatar_url))`;
+  location_name, latitude, longitude, status, invite_code, alert_lead_minutes, response_timeout_minutes,
+  duration_minutes, end_mode,
+  event_participants(user_id, rsvp, readiness, readiness_updated_at, muted, distance_km, profiles(display_name, avatar_url))`;
 
 /** Eventos de que participo, dos últimos 30 dias em diante. */
 export async function listarEventos(): Promise<Evento[]> {
@@ -44,6 +51,13 @@ export async function lerEvento(id: string): Promise<Evento | null> {
   const { data, error } = await supabase.from('events').select(CAMPOS).eq('id', id).maybeSingle();
   if (error) throw error;
   return data as unknown as Evento | null;
+}
+
+/** Prazo de resposta para cada antecedência do alerta (P14): mais tempo para responder num alerta longo. */
+export function prazoPara(antecedenciaMin: number): number {
+  if (antecedenciaMin <= 60) return Math.min(15, antecedenciaMin);
+  if (antecedenciaMin <= 120) return 30;
+  return 45;
 }
 
 export function encerrado(e: Pick<Evento, 'status' | 'ends_at'>, agora = Date.now()): boolean {

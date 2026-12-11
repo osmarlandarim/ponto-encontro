@@ -366,6 +366,8 @@ O histórico de status e as participações passadas são mantidos, ligados ao p
 - **Pré-visualização no WhatsApp:** tags Open Graph com título e horário, geradas no servidor com `get_invite` e a chave `anon`.
 - **Pedido da notificação:** o app pede permissão só depois do primeiro RSVP confirmado, com uma explicação antes do pedido do sistema.
 
+> **Provisório, até existir o domínio:** o link é `https://<projeto>.supabase.co/functions/v1/convite/e/<invite_code>` (Edge Function `convite`). No Android ela redireciona com um `intent:` do Chrome para `ponto://convite/<invite_code>`, que abre a tela T7 no app; sem o app, mostra um texto. O Supabase não serve HTML nesse domínio, então não há página nem prévia no WhatsApp. Com o domínio, basta definir `EXPO_PUBLIC_CONVITE_URL` no app.
+
 > A `003` gerou novos códigos para todos os eventos existentes. Links de convite enviados antes dela não funcionam mais.
 
 ## 12. Telas do app
@@ -417,15 +419,11 @@ Referência visual: o protótipo HTML do painel.
 | P10 | Quem vê o painel | Qualquer participante, inclusive quem recusou. |
 | P11 | Fim do evento | Duração estimada por evento, definida pelo organizador (padrão 6 h). Ao criar, o organizador escolhe o encerramento: automático (quando a duração acaba) ou manual (ele encerra; se esquecer, encerra sozinho em 24 h). Nos dois modos pode encerrar antes; depois disso, só leitura. Com grupos (fase 2), avaliar se membros do grupo também podem definir a duração. |
 | P12 | `remove_from_count` | Quem responde depois do timeout volta para a contagem. |
+| P14 | Alerta com mais antecedência (pedal com o ponto a 1 h de casa) | O app oferece 15 min, 30 min, 1 h, 1 h 30, 2 h e 3 h (o banco aceita de 5 a 180 min). O prazo de resposta acompanha: até 1 h de antecedência, 15 min; até 2 h, 30 min; 3 h, 45 min. Um segundo aviso "hora de sair" fica para depois, se o teste com o grupo pedir. |
 | P13 | Amigos e grupos no MVP | Entram no MVP (migration `004`). Amizade com pedido e aceite, achada por sugestão, link de amizade ou e-mail. Grupo compartilhado com owner, admin e membro. Quem é chamado para o evento por grupo ou amigo fica como convidado e responde. |
 
 ### 14.2 Em aberto
 - **P8 — RSVP sem app.** O convidado sem o app pode confirmar pela web (com login) ou precisa instalar? Isso define o tamanho da página web. O banco já suporta os dois caminhos.
-- **P14 — Alerta com mais antecedência (anotado em 10/12/2026).** Num pedal, o ponto de encontro pode ficar a 1 h de casa. O alerta precisa chegar antes de a pessoa sair: ela responde (por exemplo, "Me preparando") e, quando sair, marca "A caminho". Hoje o app oferece 15 min, 30 min e 1 h; o banco aceita de 5 a 180 min (`events_alert_lead_chk`), e o prazo de resposta vai de 5 min até a antecedência. Caminhos a decidir:
-  - mais opções no app (1 h 30, 2 h, 3 h), sem mudar o banco; acima de 3 h, uma migration amplia o limite;
-  - antecedência livre (escolher a hora do alerta ou digitar os minutos);
-  - um segundo aviso, "hora de sair", para quem ainda não marcou "A caminho" (novo tipo de push);
-  - prazo de resposta proporcional, para não marcar "Sem resposta" cedo demais num alerta de 3 h.
 
 ## 15. Plano de testes
 

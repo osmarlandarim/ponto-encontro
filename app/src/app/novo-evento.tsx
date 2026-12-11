@@ -1,19 +1,27 @@
-// T5 + T6 · Criar evento e convidar (grupo e/ou amigos).
+// T5 + T6 · Criar ou editar evento (?editar=<id>) e convidar (grupo e/ou amigos).
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, View } from 'react-native';
-import { router } from 'expo-router';
+import { Stack, router, useLocalSearchParams } from 'expo-router';
 import DateTimePicker, { DateTimePickerAndroid, type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { Users } from 'lucide-react-native';
 import { supabase } from '../supabase';
 import { useMeuId } from '../sessao';
 import { dia, hora, mensagemDeErro } from '../formato';
+import { lerEvento, prazoPara, type Evento } from '../eventos';
 import { Aviso, Botao, Campo, CampoToque, Chip, Secao, Tela, Texto } from '../componentes/ui';
 import { esp } from '../tema';
 
 interface Amigo { user_id: string; display_name: string; avatar_url: string | null }
 interface Grupo { id: string; name: string }
 
-const ANTECEDENCIAS = [15, 30, 60];
+// P14: num pedal o ponto pode ficar a 1 h de casa, então o alerta vai até 3 h antes
+const ANTECEDENCIAS = [15, 30, 60, 90, 120, 180];
+
+function textoAntecedencia(m: number): string {
+  if (m < 60) return `${m} min antes`;
+  const h = Math.floor(m / 60), r = m % 60;
+  return r ? `${h} h ${r} antes` : `${h} h antes`;
+}
 const DURACOES = [2, 4, 6, 8];
 
 /** Próxima hora cheia a pelo menos 1 h daqui. */
@@ -26,6 +34,8 @@ function horarioInicial(): Date {
 
 export default function NovoEvento() {
   const eu = useMeuId();
+  const { editar } = useLocalSearchParams<{ editar?: string }>();
+  const [original, setOriginal] = useState<Evento | null>(null);
   const [titulo, setTitulo] = useState('');
   const [quando, setQuando] = useState(horarioInicial);
   const [local, setLocal] = useState('');
@@ -39,6 +49,21 @@ export default function NovoEvento() {
   const [erro, setErro] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [pickerIos, setPickerIos] = useState<'date' | 'time' | null>(null);
+
+  // Edição: preenche com o evento atual
+  useEffect(() => {
+    if (!editar) return;
+    lerEvento(editar).then((e) => {
+      if (!e) return setErro('Evento não encontrado.');
+      setOriginal(e);
+      setTitulo(e.title);
+      setQuando(new Date(e.starts_at));
+      setLocal(e.location_name ?? '');
+      setDescricao(e.description ?? '');
+      setAntecedencia(e.alert_lead_minutes);
+      setDuracao(e.duration_minutes / 60);
+    }).catch((e) => setErro(mensagemDeErro(e)));
+  }, [editar]);
 
   useEffect(() => {
     supabase.rpc('list_friends').then(({ data }) => {
@@ -76,20 +101,48 @@ export default function NovoEvento() {
   async function criar() {
     setErro('');
     if (!titulo.trim()) return setErro('Dê um nome ao evento.');
-    if (quando.getTime() < Date.now() + 10 * 60_000) return setErro('Escolha um horário daqui a pelo menos 10 minutos.');
+    const mudouHorario = !original || new Date(original.starts_at).getTime() !== quando.getTime();
+    if (mudouHorario && quando.getTime() < Date.now() + 10 * 60_000) return setErro('Escolha um horário daqui a pelo menos 10 minutos.');
     setSalvando(true);
     try {
-      const { data, error } = await supabase.rpc('create_event', {
-        p_title: titulo.trim(),
-        p_starts_at: quando.toISOString(),
-        p_location_name: local.trim() || null,
-        p_description: descricao.trim() || null,
-        p_alert_lead_minutes: antecedencia,
-        p_response_timeout_minutes: Math.min(15, antecedencia),
-        p_duration_minutes: duracao * 60,
-      });
-      if (error) throw error;
-      const evento = (data as { id: string }).id;
+      const campos = {
+        title: titulo.trim(),
+        starts_at: quando.toISOString(),
+        location_name: local.trim() || null,
+        description: descricao.trim() || null,
+        alert_lead_minutes: antecedencia,
+        response_timeout_minutes: prazoPara(antecedencia),
+        duration_minutes: Math.round(duracao * 60),
+      };
+      let evento: string;
+      if (original) {
+        // Só o que mudou (mudar o horário avisa os convidados, R-16)
+        const patch: Record<string, unknown> = {};
+        const antes: Record<string, unknown> = {
+          title: original.title, starts_at: new Date(original.starts_at).toISOString(),
+          location_name: original.location_name, description: original.description,
+          alert_lead_minutes: original.alert_lead_minutes, response_timeout_minutes: original.response_timeout_minutes,
+          duration_minutes: original.duration_minutes,
+        };
+        for (const [k, v] of Object.entries(campos)) if (antes[k] !== v) patch[k] = v;
+        if (Object.keys(patch).length) {
+          const { error } = await supabase.rpc('update_event', { p_event: original.id, p_patch: patch });
+          if (error) throw error;
+        }
+        evento = original.id;
+      } else {
+        const { data, error } = await supabase.rpc('create_event', {
+          p_title: campos.title,
+          p_starts_at: campos.starts_at,
+          p_location_name: campos.location_name,
+          p_description: campos.description,
+          p_alert_lead_minutes: campos.alert_lead_minutes,
+          p_response_timeout_minutes: campos.response_timeout_minutes,
+          p_duration_minutes: campos.duration_minutes,
+        });
+        if (error) throw error;
+        evento = (data as { id: string }).id;
+      }
       if (grupo || escolhidos.size) {
         const { error: e2 } = await supabase.rpc('invite_to_event', {
           p_event: evento, p_users: [...escolhidos], p_group: grupo,
@@ -105,6 +158,7 @@ export default function NovoEvento() {
 
   return (
     <Tela semTopo>
+      {editar ? <Stack.Screen options={{ title: 'Editar evento' }} /> : null}
       <Campo rotulo="Nome" value={titulo} onChangeText={setTitulo} maxLength={80} placeholder="Pedal de domingo" />
       <View style={{ flexDirection: 'row', gap: esp[3] }}>
         <CampoToque rotulo="Dia" valor={dia(quando)} onPress={() => escolher('date')} />
@@ -123,17 +177,17 @@ export default function NovoEvento() {
       <Secao>Alerta</Secao>
       <View style={{ flexDirection: 'row', gap: esp[2], flexWrap: 'wrap' }}>
         {ANTECEDENCIAS.map((m) => (
-          <Chip key={m} texto={m < 60 ? `${m} min antes` : '1 h antes'} selecionado={antecedencia === m} onPress={() => setAntecedencia(m)} />
+          <Chip key={m} texto={textoAntecedencia(m)} selecionado={antecedencia === m} onPress={() => setAntecedencia(m)} />
         ))}
       </View>
       <Texto estilo="legenda" suave>
         Às {hora(alerta)} cada confirmado recebe a pergunta &quot;Como você está?&quot; e tem até{' '}
-        {Math.min(15, antecedencia)} min para responder.
+        {prazoPara(antecedencia)} min para responder.
       </Texto>
 
       <Secao>Duração estimada</Secao>
       <View style={{ flexDirection: 'row', gap: esp[2], flexWrap: 'wrap' }}>
-        {DURACOES.map((h) => <Chip key={h} texto={`${h} h`} selecionado={duracao === h} onPress={() => setDuracao(h)} />)}
+        {(DURACOES.includes(duracao) ? DURACOES : [...DURACOES, duracao].sort((a, b) => a - b)).map((h) => <Chip key={h} texto={`${String(h).replace('.', ',')} h`} selecionado={duracao === h} onPress={() => setDuracao(h)} />)}
       </View>
 
       <Secao>Convidar</Secao>
@@ -159,7 +213,7 @@ export default function NovoEvento() {
 
       {erro ? <Aviso texto={erro} erro /> : null}
       <Botao largo carregando={salvando} onPress={criar}
-        titulo={convidados === 0 ? 'Criar evento' : grupo && escolhidos.size === 0 ? 'Criar e convidar o grupo'
+        titulo={original ? (convidados === 0 ? 'Salvar' : 'Salvar e convidar') : convidados === 0 ? 'Criar evento' : grupo && escolhidos.size === 0 ? 'Criar e convidar o grupo'
           : `Criar e convidar ${grupo ? 'grupo e ' : ''}${escolhidos.size} ${escolhidos.size === 1 ? 'amigo' : 'amigos'}`} />
     </Tela>
   );

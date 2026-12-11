@@ -9,6 +9,7 @@ import * as Notifications from 'expo-notifications';
 import { useFonts, Figtree_400Regular, Figtree_600SemiBold, Figtree_700Bold } from '@expo-google-fonts/figtree';
 import { ProvedorSessao, useSessao } from '../sessao';
 import { useOrientacao } from '../orientacao';
+import { pegarConvitePendente } from '../convite';
 import { fonte, useCores } from '../tema';
 import {
   apresentarDoPush, configurarNotificacoes, extrairDadosDoPush, registrarToken, responderAcao,
@@ -48,7 +49,11 @@ function Navegacao() {
 
   // Com login: registra o token de push (silencioso; o Perfil mostra se falhar).
   useEffect(() => {
-    if (logado) registrarToken().catch(() => undefined);
+    if (!logado) return;
+    registrarToken().catch(() => undefined);
+    // Abriu um convite antes de entrar: volta para ele
+    const convite = pegarConvitePendente();
+    if (convite) router.push({ pathname: '/convite/[codigo]', params: { codigo: convite } });
   }, [logado]);
 
   useEffect(() => {
@@ -101,6 +106,8 @@ function Navegacao() {
         <Stack.Protected guard={!logado}>
           <Stack.Screen name="entrar" options={{ headerShown: false }} />
         </Stack.Protected>
+        {/* Com ou sem login: quem não entrou vê o convite e entra para responder */}
+        <Stack.Screen name="convite/[codigo]" options={{ title: 'Convite' }} />
       </Stack>
       <StatusBar style="auto" />
     </>
