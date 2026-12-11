@@ -30,7 +30,7 @@ App mobile (iOS e Android) que mostra, em tempo real, em que etapa cada particip
 - Exclusão de conta (LGPD).
 
 ### 2.2 Fora do MVP
-Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). Geofence, ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS.
+Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). Geofence, ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS. QR code de emergência (P15).
 
 > As tabelas `external_connections` e `external_connection_tokens` (Strava) já existem no schema, mas não aparecem na interface no MVP.
 
@@ -437,6 +437,23 @@ Referência visual: o protótipo HTML do painel.
 
 ### 14.2 Em aberto
 - **P8 — RSVP sem app.** O convidado sem o app pode confirmar pela web (com login) ou precisa instalar? Isso define o tamanho da página web. O banco já suporta os dois caminhos.
+
+- **P15 — QR code de emergência.** Gerar, a partir dos dados de emergência (seção 10.2.1), um QR code para usar fora do evento: imprimir e colar no capacete, na bicicleta ou na carteira, ou pôr como papel de parede da tela de bloqueio. Quem achar a pessoa desacordada escaneia com a câmera do celular, sem precisar do app. Há dois jeitos, e a escolha define privacidade e funcionamento:
+
+  | | A) Dados no próprio QR | B) Link com código secreto |
+  |---|---|---|
+  | Conteúdo | Texto com nome, contatos e dados de saúde | `https://<dominio>/sos/<código>`, que abre uma página com os dados |
+  | Sem internet | Funciona | Não funciona (trilhas e estradas sem sinal) |
+  | Quem escaneia | Vê tudo, sempre, sem registro | Vê a página; cada abertura fica registrada e a pessoa recebe um aviso |
+  | Mudou um dado | Precisa gerar e imprimir de novo | Atualiza sozinho |
+  | Perdeu o adesivo | Os dados ficam expostos para sempre | Basta trocar o código, e o QR antigo deixa de funcionar |
+  | Depende de | Só do app (gera o texto) | Domínio próprio e página web (seção 11) |
+
+  Pontos a decidir:
+  - Usar A, B ou os dois. Uma opção é A só com nome e contatos, sem dados de saúde, e B com tudo.
+  - Quais campos entram no QR, com a pessoa marcando um por um. Por padrão, só nome e contatos, porque um QR impresso fica à vista de qualquer um.
+  - Em B, se o link vale sempre ou só durante os eventos, e se pede uma confirmação ("Estou socorrendo esta pessoa") antes de mostrar os dados.
+  - Por ser dado de saúde (LGPD art. 11), o aviso de consentimento precisa dizer que o QR fica fora do controle do app depois de impresso.
 
 ## 15. Plano de testes
 
