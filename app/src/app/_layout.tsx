@@ -8,6 +8,7 @@ import * as SystemUI from 'expo-system-ui';
 import * as Notifications from 'expo-notifications';
 import { useFonts, Figtree_400Regular, Figtree_600SemiBold, Figtree_700Bold } from '@expo-google-fonts/figtree';
 import { ProvedorSessao, useSessao } from '../sessao';
+import { useOrientacao } from '../orientacao';
 import { fonte, useCores } from '../tema';
 import {
   apresentarDoPush, configurarNotificacoes, extrairDadosDoPush, registrarToken, responderAcao,
@@ -18,6 +19,7 @@ SplashScreen.preventAutoHideAsync();
 export default function Raiz() {
   const [fontes, erroFontes] = useFonts({ Figtree_400Regular, Figtree_600SemiBold, Figtree_700Bold });
   const pronto = fontes || !!erroFontes;
+  useOrientacao();
 
   useEffect(() => {
     configurarNotificacoes();

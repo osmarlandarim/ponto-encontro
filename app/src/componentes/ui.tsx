@@ -24,11 +24,14 @@ export function Texto({
 
 // ------------------------------------------------------------------ Tela
 /** Tela rolável com o fundo do tema e as margens padrão. */
+/** Largura máxima do conteúdo em telas grandes (dp). */
+export const LARGURA_MAXIMA = 640;
+
 export function Tela({
   children, titulo, semTopo, contentContainerStyle, ...resto
 }: ScrollViewProps & { titulo?: string; semTopo?: boolean }) {
   const c = useCores();
-  const topo = useSafeAreaInsets().top;
+  const margem = useSafeAreaInsets();
   return (
     <ScrollView
       {...resto}
@@ -36,7 +39,13 @@ export function Tela({
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={[
-        { padding: esp[4], paddingTop: semTopo ? esp[4] : topo + esp[4], paddingBottom: esp[8] * 3, gap: esp[4] },
+        {
+          padding: esp[4], paddingTop: semTopo ? esp[4] : margem.top + esp[4], paddingBottom: esp[8] * 3, gap: esp[4],
+          // Deitado, o recorte da câmera fica na lateral
+          paddingLeft: Math.max(esp[4], margem.left), paddingRight: Math.max(esp[4], margem.right),
+          // Fold aberto e tablet: uma coluna centralizada, sem esticar cartões e botões
+          width: '100%', maxWidth: LARGURA_MAXIMA, alignSelf: 'center',
+        },
         contentContainerStyle,
       ]}
     >
