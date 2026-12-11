@@ -66,7 +66,9 @@ function Navegacao() {
       if (r.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
       const dados = extrairDadosDoPush(r.notification);
       const evento = typeof dados.event_id === 'string' && dados.event_id ? dados.event_id : null;
+      const grupo = typeof dados.group_id === 'string' && dados.group_id ? dados.group_id : null;
       if (evento) router.push({ pathname: '/evento/[id]', params: { id: evento } });
+      else if (grupo) router.push({ pathname: '/grupos/[id]', params: { id: grupo } });
     };
     const ultima = Notifications.getLastNotificationResponse();
     if (ultima) abrir(ultima);
@@ -104,6 +106,7 @@ function Navegacao() {
         <Stack.Protected guard={logado}>
           <Stack.Screen name="(abas)" options={{ headerShown: false }} />
           <Stack.Screen name="evento/[id]" options={{ title: '' }} />
+          <Stack.Screen name="grupos/[id]" options={{ title: 'Grupo' }} />
           <Stack.Screen name="novo-evento" options={{ presentation: 'modal', title: 'Novo evento' }} />
         </Stack.Protected>
         <Stack.Protected guard={!logado}>

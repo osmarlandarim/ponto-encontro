@@ -1,8 +1,8 @@
 // T12 + T13 (primeira versão): amigos, pedidos, grupos e convites de grupo.
 import { useCallback, useState } from 'react';
 import { Alert, Pressable, RefreshControl, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
-import { EllipsisVertical, Share2, UserPlus, Users } from 'lucide-react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { ChevronRight, EllipsisVertical, Share2, UserPlus, Users } from 'lucide-react-native';
 import { supabase } from '../../supabase';
 import { useMeuId } from '../../sessao';
 import { mensagemDeErro } from '../../formato';
@@ -69,6 +69,8 @@ export default function Pessoas() {
     await compartilharGrupo(nome, data as string).catch(() => undefined);
   }
 
+  const abrirGrupo = (id: string) => router.push({ pathname: '/grupos/[id]', params: { id } });
+
   async function criarGrupo() {
     setAviso(''); setErro('');
     const nome = nomeGrupo.trim();
@@ -82,43 +84,6 @@ export default function Pessoas() {
       Alert.alert('Chamar mais gente?', 'Mande o link do grupo pelo WhatsApp. Quem abrir entra no grupo, mesmo sem ser seu amigo no Ponto.', [
         { text: 'Agora não', style: 'cancel' },
         { text: 'Compartilhar link', onPress: () => convidarPorLink(id, nome) },
-      ]);
-    }
-  }
-
-  // Sair do grupo. O dono pode sair (a posse passa adiante) ou apagar o grupo.
-  function opcoesGrupo(m: Membro) {
-    const g = m.groups!;
-    const pessoas = g.group_members[0]?.count ?? 0;
-    const sair = async () => {
-      setAviso(''); setErro('');
-      const { data, error } = await supabase.rpc('leave_group', { p_group: g.id });
-      if (error) return setErro(mensagemDeErro(error));
-      setAviso(data === 'handed_over' ? `Você saiu de ${g.name}. A posse passou para outra pessoa do grupo.`
-        : data === 'deleted' ? `Você saiu e o grupo ${g.name} foi apagado.` : `Você saiu de ${g.name}.`);
-      carregar();
-    };
-    const apagar = () => Alert.alert(
-      `Apagar ${g.name}?`,
-      'O grupo some para todos. Os eventos já criados continuam.',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        { text: 'Apagar', style: 'destructive', onPress: () => rodar(() => supabase.rpc('delete_group', { p_group: g.id }), `Grupo ${g.name} apagado.`) },
-      ],
-    );
-
-    if (m.role !== 'owner') {
-      Alert.alert(`Sair de ${g.name}?`, 'Você deixa de ver o grupo. Os eventos em que você já está continuam.', [
-        { text: 'Cancelar', style: 'cancel' },
-        { text: 'Sair', style: 'destructive', onPress: sair },
-      ]);
-    } else if (pessoas <= 1) {
-      apagar();
-    } else {
-      Alert.alert(g.name, 'Você é o dono. Se sair, a posse passa para um admin ou, se não houver, para o membro mais antigo.', [
-        { text: 'Cancelar', style: 'cancel' },
-        { text: 'Apagar grupo', style: 'destructive', onPress: apagar },
-        { text: 'Sair', onPress: sair },
       ]);
     }
   }
@@ -207,7 +172,7 @@ export default function Pessoas() {
               <Secao>Convites de grupo</Secao>
               <Lista>
                 {convitesGrupo.map((g, i) => (
-                  <ItemLista key={g.groups!.id} primeiro={i === 0} nome={g.groups!.name}
+                  <ItemLista key={g.groups!.id} primeiro={i === 0} nome={g.groups!.name} onPress={() => abrirGrupo(g.groups!.id)}
                     direita={
                       <View style={{ flexDirection: 'row', gap: esp[2] }}>
                         <Botao titulo="Entrar" compacto onPress={() => rodar(() => supabase.rpc('respond_group_invite', { p_group: g.groups!.id, p_accept: true }))} />
@@ -225,7 +190,7 @@ export default function Pessoas() {
               {meusGrupos.map((g, i) => (
                 <ItemLista key={g.groups!.id} primeiro={i === 0} nome={g.groups!.name}
                   info={`${g.groups!.group_members[0]?.count ?? 0} pessoas · ${g.role === 'owner' ? 'dono' : g.role === 'admin' ? 'admin' : 'membro'}`}
-                  onPress={() => opcoesGrupo(g)}
+                  onPress={() => abrirGrupo(g.groups!.id)}
                   direita={
                     <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                       {g.role === 'owner' || g.role === 'admin' ? (
@@ -235,7 +200,7 @@ export default function Pessoas() {
                           <Share2 size={20} color={c.destaque} />
                         </Pressable>
                       ) : null}
-                      <EllipsisVertical size={20} color={c.textoSuave} />
+                      <ChevronRight size={20} color={c.textoSuave} />
                     </View>
                   } />
               ))}

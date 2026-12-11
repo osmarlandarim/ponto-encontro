@@ -1,7 +1,7 @@
 // Componentes base do padrão visual (design system "Ponto").
 import type { ReactNode } from 'react';
 import {
-  ActivityIndicator, Image, Pressable, ScrollView, Switch, Text, TextInput, View,
+  ActivityIndicator, Image, Modal, Pressable, ScrollView, Switch, Text, TextInput, View,
   type PressableProps, type ScrollViewProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle,
   type ViewStyle,
 } from 'react-native';
@@ -306,5 +306,42 @@ export function Chave({
         importantForAccessibility="no-hide-descendants"
       />
     </Pressable>
+  );
+}
+
+// ------------------------------------------------------------------ Opções
+export interface Opcao { texto: string; perigo?: boolean; onPress: () => void }
+
+/** Folha de opções que sobe de baixo (o Alert do Android aceita só 3 botões). */
+export function Opcoes({ visivel, titulo, descricao, opcoes, onFechar }: {
+  visivel: boolean; titulo?: string; descricao?: string; opcoes: Opcao[]; onFechar: () => void;
+}) {
+  const c = useCores();
+  const margem = useSafeAreaInsets();
+  return (
+    <Modal visible={visivel} transparent animationType="fade" onRequestClose={onFechar} statusBarTranslucent navigationBarTranslucent>
+      <Pressable onPress={onFechar} accessibilityLabel="Fechar" style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' }}>
+        <Pressable onPress={() => undefined} style={{
+          backgroundColor: c.superficie, borderTopLeftRadius: raio.lg, borderTopRightRadius: raio.lg,
+          paddingTop: esp[4], paddingBottom: margem.bottom + esp[3], paddingHorizontal: esp[2],
+          width: '100%', maxWidth: LARGURA_MAXIMA, alignSelf: 'center',
+        }}>
+          {titulo ? <Texto estilo="subtitulo" accessibilityRole="header" style={{ paddingHorizontal: esp[3] }}>{titulo}</Texto> : null}
+          {descricao ? <Texto estilo="legenda" suave style={{ paddingHorizontal: esp[3], marginTop: esp[1] }}>{descricao}</Texto> : null}
+          <View style={{ marginTop: esp[2] }}>
+            {[...opcoes, { texto: 'Cancelar', onPress: () => undefined } as Opcao].map((o) => (
+              <Pressable key={o.texto} accessibilityRole="button"
+                onPress={() => { onFechar(); o.onPress(); }}
+                style={({ pressed }) => ({
+                  minHeight: tamanho.toqueMin, justifyContent: 'center', paddingHorizontal: esp[3],
+                  borderRadius: raio.sm, backgroundColor: pressed ? c.superficieFunda : 'transparent',
+                })}>
+                <Texto estilo="rotulo" cor={o.perigo ? c.perigo : o.texto === 'Cancelar' ? c.textoSuave : c.texto}>{o.texto}</Texto>
+              </Pressable>
+            ))}
+          </View>
+        </Pressable>
+      </Pressable>
+    </Modal>
   );
 }

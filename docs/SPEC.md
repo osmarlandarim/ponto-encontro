@@ -387,7 +387,7 @@ O histórico de status e as participações passadas são mantidos, ligados ao p
 | T10 | Configurações | Perfil, contas vinculadas, notificações (teste de push, chave "Avisos do grupo"), excluir conta e sair. |
 | T11 | Permissão de notificação | Explicação antes do pedido do sistema. |
 | T12 | Amigos | Abas "Amigos" e "Pedidos" (recebidos, com aceitar e recusar, e enviados, com cancelar). "Adicionar": sugestões de quem esteve comigo, buscar por e-mail e compartilhar meu link de amizade. |
-| T13 | Grupos | Lista dos meus grupos e convites. No grupo: membros com papéis, "Convidar amigos", link do grupo (owner e admin), sair, e ações de owner e admin conforme R-22. |
+| T13 | Grupos | Lista dos meus grupos e convites. No grupo (`grupos/[id]`): membros com papéis, "Convidar amigos", link do grupo e "Trocar link" (owner e admin), renomear, sair, e ações de owner e admin conforme R-22. Tocar num membro abre uma folha de opções (tornar ou tirar admin, passar a posse, remover). Quem só foi convidado vê Entrar e Recusar. O push `group_invite` abre esta tela. |
 | T14 | Link recebido | Link de amizade ("Adicionar {nome}") ou de grupo ("Entrar em {grupo}"), com a página web de fallback como no convite de evento. |
 
 Referência visual: o protótipo HTML do painel.
