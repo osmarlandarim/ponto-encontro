@@ -30,7 +30,7 @@ App mobile (iOS e Android) que mostra, em tempo real, em que etapa cada particip
 - Exclusão de conta (LGPD).
 
 ### 2.2 Fora do MVP
-Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). Geofence, ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS. QR code de emergência (P15). Lista do que levar e itens obrigatórios (P16).
+Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). Geofence, ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS. QR code de emergência (P15). Lista do que levar e itens obrigatórios (P16). Votações do grupo: rota, ponto de encontro, café (P17).
 
 > As tabelas `external_connections` e `external_connection_tokens` (Strava) já existem no schema, mas não aparecem na interface no MVP.
 
@@ -472,6 +472,27 @@ Referência visual: o protótipo HTML do painel.
      - Ao marcar "A caminho" com um obrigatório desmarcado, o aviso é mais forte: "Capacete é obrigatório neste pedal. Sair mesmo assim?".
      - Item novo depois da confirmação: quem já confirmou recebe "Novo item obrigatório: ..." e o item entra na lista; a pessoa continua confirmada.
   3. **Itens do grupo ("Eu levo").** Coisas que basta uma pessoa levar (bomba, kit de primeiros socorros, câmara reserva, cooler). Qualquer participante adiciona ao evento, alguém toca em "Eu levo" e o nome aparece ao lado. Evita três bombas e nenhum kit. Fica para depois das partes 1 e 2, se o grupo sentir falta.
+
+- **P17 — Votações do grupo (rota e outras decisões).** O organizador escolhe, por evento, como cada ponto fica decidido:
+  - **Definido** (como hoje), o caminho simples e o padrão;
+  - **Votação**, para o grupo escolher.
+
+  **Decidido:**
+  - A votação é genérica: título e opções. Ela serve para rota, ponto de encontro, parada do café etc. Começa pela rota.
+  - Votação de data e horário fica para depois: o alerta e o prazo dependem do horário, então ela exige um evento "rascunho" sem horário fixo.
+  - O resultado aparece em tempo real para todos.
+
+  Proposta:
+  - **Criar.** Até 3 opções. Na rota, cada opção tem nome, link (Strava, Komoot, Wikiloc ou Google Maps), distância e altimetria, todos opcionais menos o nome. A votação tem um prazo, por padrão 24 h antes do início, e o organizador pode mudá-lo ou encerrar antes.
+  - **Votar.**
+    - Votam os confirmados e os "Talvez". O convidado que vota passa a "Talvez".
+    - Cada pessoa tem um voto e pode trocar até o prazo.
+  - **Encerrar.**
+    - A mais votada vira o valor do evento (rota, local...), e todos recebem "Rota definida: {opção} ({n} votos)".
+    - No empate, decide o organizador. Ele também pode escolher outra opção por um motivo como chuva: tem sempre a palavra final.
+    - O painel passa a mostrar o resultado, com "Abrir rota" quando há link.
+  - **Avisos.** O convite diz "Vote na rota". Perto do prazo, um lembrete só para quem não votou. No fim, o push do resultado.
+  - *A decidir:* a opção "Outra". Pode ser só uma sugestão em texto, ou ter também apoio dos outros e "promover a opção" pelo organizador.
 
 ## 15. Plano de testes
 
