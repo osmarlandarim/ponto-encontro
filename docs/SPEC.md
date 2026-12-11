@@ -316,6 +316,7 @@ Prioridade normal. Só o convite (`event_invite`) tem botões: **Vou**, **Talvez
 | `event_invite` | `{quem convidou} convidou você` | `{título do evento}, {dia} às {HH:mm}. Você vai?` | `{ event_id, kind }`: painel do evento, com a resposta ao convite (T7/T8) |
 | `friend_request` | `{nome} quer ser seu amigo` | `Aceite para convidar um ao outro para os encontros.` | `{ kind }`: aba Pedidos da tela Amigos (T12) |
 | `group_invite` | `{quem convidou} chamou você para um grupo` | `{nome do grupo}` | `{ kind, group_id }`: tela do grupo (T13) |
+| `emergency_view` | `{quem abriu} abriu seus dados de emergência` | `{título}` | `{ kind, event_id }`: Perfil → Dados de emergência. Um por quem abriu, por evento; vale até 2 h depois do fim. |
 
 ## 10. Autenticação, contas e privacidade
 
@@ -335,12 +336,22 @@ Prioridade normal. Só o convite (`event_invite`) tem botões: **Vou**, **Talvez
 | `events` | organizador e participantes | só pelas funções |
 | `event_participants` | participantes do mesmo evento | só pelas funções |
 | `event_status_log` | participantes do mesmo evento | só pelas funções; UPDATE bloqueado por trigger para todos |
+| `emergency_info` | só o dono | só pelas funções (`set_emergency_info`, `delete_emergency_info`) |
+| `emergency_access_log` | só o dono dos dados | só pelas funções |
 | `event_jobs`, `push_deliveries`, `device_tokens`, `external_connection_tokens` | ninguém pelo cliente (só `service_role`) | só `service_role` (`device_tokens`: pelas funções) |
 
 Detalhes:
 - `anon` e `authenticated` não têm INSERT, UPDATE, DELETE nem TRUNCATE nessas tabelas: o bloqueio não depende só da RLS.
 - No Supabase, toda função nova em `public` nasce executável por `anon` e `authenticated`. A `003` revoga isso e libera uma a uma. **Toda migration futura que criar função precisa fazer o mesmo.**
 - Funções internas ficam no schema `private`, que o PostgREST não expõe.
+
+### 10.2.1 Dados de emergência (migration 012)
+Cada pessoa pode guardar até 3 contatos (nome, telefone, parentesco) e, se quiser, dados de saúde: tipo sanguíneo, alergias, remédios de uso contínuo, plano de saúde e observações. Dado de saúde é sensível (LGPD art. 11): tudo é opcional e a pessoa escolhe com quem compartilha (`share_with`):
+- `confirmed` (padrão): quem confirmou presença no mesmo evento, e o organizador;
+- `organizer`: só o organizador do evento;
+- `nobody`: ninguém.
+
+Outra pessoa só lê pelo `get_emergency_info(p_event, p_user)`, que exige: evento não cancelado; do `alert_at` até 2 h depois do fim (`ends_at`, ou o encerramento manual se for antes); a pessoa confirmada no evento; e quem pede atendendo à escolha dela. Fora disso: `ERR_EMERGENCY_UNAVAILABLE`, sem dizer se a pessoa tem dados. Cada abertura fica em `emergency_access_log` (a pessoa vê em "Quem abriu") e gera um push `emergency_view` por quem abriu, por evento. `list_emergency_available(p_event)` diz quem eu posso abrir agora, sem registrar. Excluir a conta apaga os dados e o registro.
 
 ### 10.3 Exclusão de conta (LGPD)
 Em duas etapas, pela Edge Function `delete-account`:
@@ -349,6 +360,7 @@ Em duas etapas, pela Edge Function `delete-account`:
    - marca "Recusado" nos eventos futuros de outras pessoas;
    - passa a posse dos grupos que ela é dona para o admin mais antigo (senão, para o membro mais antigo; sem ninguém, apaga o grupo) e a tira de todos os grupos;
    - apaga amizades, pedidos de amizade e o código de amizade;
+   - apaga os dados de emergência e o registro de quem os abriu (trigger da 012);
    - descarta os pushes na fila para ela e sobre ela;
    - apaga os tokens de push e as conexões externas;
    - troca o nome por "Participante removido", apaga a foto e grava `deleted_at`.
@@ -384,7 +396,7 @@ O histórico de status e as participações passadas são mantidos, ligados ao p
 | T7 | Convite recebido | Dados do evento e os botões Confirmado, Talvez e Recusado. |
 | T8 | Painel do evento | Cabeçalho (título, horário, contagem regressiva, local com botões de Google Maps e Waze), resumo, lista por status em tempo real (avatar, nome, status, há quanto tempo) e seções "Talvez" e "Fora da contagem". Sino no cabeçalho para silenciar os avisos do grupo deste evento (9.1.2). Depois do prazo, botão "Saí atrasado" para quem ainda não está a caminho. Para o organizador, depois do início: "Estender" e "Encerrar evento". Encerrado: só leitura, com o horário de encerramento. |
 | T9 | Sheet de status | Os 4 status grandes e "Finalizei" (com campo de km opcional) quando permitido. |
-| T10 | Configurações | Perfil, contas vinculadas, notificações (teste de push, chave "Avisos do grupo"), excluir conta e sair. |
+| T10 | Configurações | Perfil, contas vinculadas, notificações (teste de push, chave "Avisos do grupo"), dados de emergência (`emergencia/`: contatos, saúde, quem pode ver e quem abriu), excluir conta e sair. No painel (T8), a seção "Emergência" lista quem eu posso abrir agora e abre `emergencia/ver` depois de confirmar, com botões de ligar (SAMU 192, Bombeiros 193 e os contatos). |
 | T11 | Permissão de notificação | Explicação antes do pedido do sistema. |
 | T12 | Amigos | Abas "Amigos" e "Pedidos" (recebidos, com aceitar e recusar, e enviados, com cancelar). "Adicionar": sugestões de quem esteve comigo, buscar por e-mail e compartilhar meu link de amizade. |
 | T13 | Grupos | Lista dos meus grupos e convites. No grupo (`grupos/[id]`): membros com papéis, "Convidar amigos", link do grupo e "Trocar link" (owner e admin), renomear, sair, e ações de owner e admin conforme R-22. Tocar num membro abre uma folha de opções (tornar ou tirar admin, passar a posse, remover). Quem só foi convidado vê Entrar e Recusar. O push `group_invite` abre esta tela. |

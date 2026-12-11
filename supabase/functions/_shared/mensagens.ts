@@ -9,7 +9,8 @@ export type PushKind =
   | "event_invite"
   | "friend_request"
   | "group_invite"
-  | "status_update";
+  | "status_update"
+  | "emergency_view";
 
 /** Uma linha devolvida por claim_push_batch. */
 export interface Entrega {
@@ -172,6 +173,14 @@ export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
         body: e.group_name ?? "",
         data: { kind: e.kind, group_id: e.group_id! },
         sound: "default",
+      };
+    case "emergency_view":
+      return {
+        title: `${quem} abriu seus dados de emergência`,
+        body: titulo,
+        data: { kind: e.kind, event_id: e.event_id! },
+        sound: "default",
+        priority: "high",
       };
     default: {
       const desconhecido: never = e.kind;

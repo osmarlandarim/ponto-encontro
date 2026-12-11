@@ -471,6 +471,89 @@ set role authenticated;
 select pg_temp.expect_err($$select set_event_hidden((select v::uuid from ctx where k='e6'))$$, 'ERR_NOT_PARTICIPANT');
 reset role;
 
+-- ===== Dados de emergência (012) =====
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+insert into ctx select 'e7', (create_event('Trilha', now()+interval '20 min', p_alert_lead_minutes=>30, p_response_timeout_minutes=>5)).id;
+insert into ctx select 'code7', invite_code from events where id=(select v::uuid from ctx where k='e7');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select join_event((select v from ctx where k='code7'));
+select pg_temp.expect_err($$select set_emergency_info('[{"name":"a","phone":"11999990000"},{"name":"b","phone":"11999990000"},{"name":"c","phone":"11999990000"},{"name":"d","phone":"11999990000"}]')$$, 'ERR_INVALID_CONTACTS');
+select pg_temp.expect_err($$select set_emergency_info('[{"name":"Mãe","phone":"abc"}]')$$, 'ERR_INVALID_CONTACTS');
+select pg_temp.expect_err($$select set_emergency_info('[]', p_blood_type=>'Z+')$$, 'ERR_INVALID_INPUT');
+select pg_temp.expect_err($$insert into emergency_info (user_id) values (auth.uid())$$, '%permission denied%');
+select set_emergency_info('[{"name":" Mãe ","phone":"+55 (11) 99999-0000","relation":"mãe"}]', p_blood_type=>'O-', p_allergies=>'Dipirona');
+select pg_temp.ok((select contacts->0->>'name'='Mãe' and blood_type='O-' and share_with='confirmed' from emergency_info), 'C salvou os dados');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000e',false);
+set role authenticated;
+select join_event((select v from ctx where k='code7'), 'maybe');
+select pg_temp.ok((select count(*)=0 from emergency_info), 'ninguém lê a tabela de outra pessoa');
+select pg_temp.ok((select count(*)=0 from list_emergency_available((select v::uuid from ctx where k='e7'))), 'E (talvez) não vê ninguém');
+select pg_temp.expect_err($$select * from get_emergency_info((select v::uuid from ctx where k='e7'), '00000000-0000-0000-0000-00000000000c')$$, 'ERR_EMERGENCY_UNAVAILABLE');
+select set_rsvp((select v::uuid from ctx where k='e7'), 'confirmed');
+select pg_temp.ok((select count(*)=1 from list_emergency_available((select v::uuid from ctx where k='e7')) where user_id='00000000-0000-0000-0000-00000000000c'), 'E confirmou: vê C');
+select pg_temp.ok((select blood_type='O-' and allergies='Dipirona' from get_emergency_info((select v::uuid from ctx where k='e7'), '00000000-0000-0000-0000-00000000000c')), 'E abre os dados de C');
+select pg_temp.expect_err($$select * from get_emergency_info((select v::uuid from ctx where k='e7'), '00000000-0000-0000-0000-00000000000d')$$, 'ERR_EMERGENCY_UNAVAILABLE');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select count(*) from get_emergency_info((select v::uuid from ctx where k='e7'), '00000000-0000-0000-0000-00000000000c');
+select count(*) from get_emergency_info((select v::uuid from ctx where k='e7'), '00000000-0000-0000-0000-00000000000c');
+reset role;
+select pg_temp.ok((select count(*)=3 from emergency_access_log where subject_id='00000000-0000-0000-0000-00000000000c'), 'cada abertura fica registrada');
+select pg_temp.ok((select count(*)=2 from push_deliveries where kind='emergency_view' and user_id='00000000-0000-0000-0000-00000000000c'), 'um aviso por quem abriu');
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select pg_temp.ok((select count(*)=3 and bool_and(event_title='Trilha') from list_emergency_access()), 'C vê quem abriu');
+select pg_temp.ok((select count(*)=0 from emergency_access_log where subject_id<>auth.uid()), 'registro só do dono');
+select set_emergency_info('[{"name":"Mãe","phone":"11999990000"}]', p_share_with=>'organizer');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000e',false);
+set role authenticated;
+select pg_temp.ok((select count(*)=0 from list_emergency_available((select v::uuid from ctx where k='e7'))), 'só organizador: E não vê mais');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.ok((select count(*)=1 from list_emergency_available((select v::uuid from ctx where k='e7'))), 'só organizador: D (organizador) vê');
+reset role;
+
+-- Janela: fecha antes do alerta e 2 h depois do fim
+update events set starts_at = now()+interval '3 hours' where id=(select v::uuid from ctx where k='e7');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.ok((select count(*)=0 from list_emergency_available((select v::uuid from ctx where k='e7'))), 'antes do alerta: fechado');
+reset role;
+update events set starts_at = now()-interval '7 hours' where id=(select v::uuid from ctx where k='e7');   -- terminou há 1 h
+set role authenticated;
+select pg_temp.ok((select count(*)=1 from list_emergency_available((select v::uuid from ctx where k='e7'))), '1 h depois do fim: aberto');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select register_push_token('ExponentPushToken[cccccccccc]','android');
+reset role;
+set role service_role;
+create temp table emerg as select * from claim_push_batch(100) where kind='emergency_view';
+reset role;
+select pg_temp.ok((select count(*)=2 and bool_and(subject_name is not null and event_title='Trilha') from emerg), 'aviso de emergência sai depois do fim do evento');
+update events set starts_at = now()-interval '9 hours' where id=(select v::uuid from ctx where k='e7');   -- terminou há 3 h
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.ok((select count(*)=0 from list_emergency_available((select v::uuid from ctx where k='e7'))), '3 h depois do fim: fechado');
+reset role;
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select set_emergency_info('[]', p_share_with=>'nobody');
+select pg_temp.ok((select count(*)=0 from emergency_info), 'tudo vazio: dados apagados');
+select set_emergency_info('[{"name":"Mãe","phone":"11999990000"}]');
+select delete_emergency_info();
+select pg_temp.ok((select count(*)=0 from emergency_info) and (select count(*)=0 from list_emergency_access()), 'apagar remove dados e registro');
+reset role;
+
 -- ===== Sair do grupo e desfazer amizade =====
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
 set role authenticated;
@@ -504,12 +587,15 @@ reset role;
 -- ===== Exclusão de conta: posse do grupo passa adiante =====
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
 set role authenticated;
+select set_emergency_info('[{"name":"Pai","phone":"11988887777"}]');
+select pg_temp.ok((select count(*)=1 from emergency_info), 'A tem dados de emergência');
 select delete_my_account();
 reset role;
 select pg_temp.ok((select owner_id='00000000-0000-0000-0000-00000000000d' from groups where id=(select v::uuid from ctx where k='g1')), 'grupo passou para o admin D');
 select pg_temp.ok((select count(*)=1 from group_members where role='owner' and user_id='00000000-0000-0000-0000-00000000000d'), 'D é owner');
 select pg_temp.ok((select count(*)=0 from group_members where user_id='00000000-0000-0000-0000-00000000000a'), 'A saiu do grupo');
 select pg_temp.ok((select count(*)=0 from friendships where '00000000-0000-0000-0000-00000000000a' in (requester_id, addressee_id)), 'amizades de A apagadas');
+select pg_temp.ok((select count(*)=0 from emergency_info where user_id='00000000-0000-0000-0000-00000000000a'), 'excluir a conta apaga os dados de emergência');
 select pg_temp.ok((select status='cancelled' from events where title='Pedal do grupo'), 'evento futuro de A cancelado');
 
 \echo TODOS OS TESTES PASSARAM

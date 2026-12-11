@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, RefreshControl, View } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
-import { Ban, Bell, BellOff, Flag, MapPin, Navigation, Pencil, Plus, Share2 } from 'lucide-react-native';
+import { Ban, Bell, BellOff, Flag, HeartPulse, MapPin, Navigation, Pencil, Plus, Share2 } from 'lucide-react-native';
 import { supabase } from '../../supabase';
 import { useMeuId } from '../../sessao';
 import { encerrado, lerEvento, nomeDe, resumo, type Evento, type Participante } from '../../eventos';
@@ -200,6 +200,8 @@ export default function Painel() {
 
       <Participantes evento={evento} agora={agora} eu={eu} />
 
+      <Emergencia evento={evento} minuto={Math.floor(agora / 60000)} />
+
       {organizador && !fim ? (
         <View style={{ gap: esp[3] }}>
           <Secao>Organização</Secao>
@@ -223,6 +225,49 @@ export default function Painel() {
         </View>
       ) : null}
     </Tela>
+  );
+}
+
+/**
+ * Dados de emergência de quem está no evento (migration 012). Só aparece
+ * quem tem dados e permite que eu abra agora (janela, confirmação e escolha
+ * da pessoa); recalcula a cada minuto e quando o evento muda.
+ */
+function Emergencia({ evento: e, minuto }: { evento: Evento; minuto: number }) {
+  const c = useCores();
+  const [ids, setIds] = useState<string[]>([]);
+  const chave = e.event_participants.map((p) => p.user_id + p.rsvp).join();
+
+  useEffect(() => {
+    let vivo = true;
+    supabase.rpc('list_emergency_available', { p_event: e.id }).then(({ data }) => {
+      if (vivo) setIds(((data ?? []) as { user_id: string }[]).map((x) => x.user_id));
+    });
+    return () => { vivo = false; };
+  }, [e.id, e.status, e.ends_at, chave, minuto]);
+
+  const pessoas = e.event_participants.filter((p) => ids.includes(p.user_id));
+  if (pessoas.length === 0) return null;
+
+  function abrir(p: Participante) {
+    const nome = nomeDe(p);
+    Alert.alert(`Dados de emergência de ${nome.split(' ')[0]}`, `Use só se for preciso. ${nome.split(' ')[0]} recebe um aviso de que você abriu.`, [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Abrir', onPress: () => router.push({ pathname: '/emergencia/ver', params: { evento: e.id, pessoa: p.user_id } }) },
+    ]);
+  }
+
+  return (
+    <View style={{ gap: esp[3] }}>
+      <Secao>Emergência</Secao>
+      <Lista>
+        {pessoas.map((p, i) => (
+          <ItemLista key={p.user_id} primeiro={i === 0} nome={nomeDe(p)} url={p.profiles?.avatar_url}
+            info="Contatos e dados de saúde" onPress={() => abrir(p)}
+            direita={<HeartPulse size={20} color={c.perigo} />} />
+        ))}
+      </Lista>
+    </View>
   );
 }
 

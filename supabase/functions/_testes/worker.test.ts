@@ -288,3 +288,10 @@ Deno.test("recibos: marca verificadas e desativa DeviceNotRegistered", async () 
   assertEquals(r.tickets, 4);
   assertEquals((expo.chamadas[0].corpo as { ids: string[] }).ids.sort(), ["k1", "k2", "k3", "k4"]);
 });
+
+Deno.test("dados de emergência abertos: avisa o dono, notificação normal", () => {
+  const [and] = montarMensagens(entrega({ kind: "emergency_view", subject_name: "Bia", platforms: ["android"] }));
+  assertEquals(and.title, "Bia abriu seus dados de emergência");
+  assertEquals(and.body, "Pedal");
+  assertEquals(and.data, { kind: "emergency_view", event_id: "evt-1" });
+});

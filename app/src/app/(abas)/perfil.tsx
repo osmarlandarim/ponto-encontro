@@ -1,9 +1,9 @@
 // T10 (primeira versão): nome, notificações, sair e excluir conta.
 import { useCallback, useState } from 'react';
 import { Alert, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import * as Notifications from 'expo-notifications';
-import { Bell, LogOut } from 'lucide-react-native';
+import { Bell, HeartPulse, LogOut } from 'lucide-react-native';
 import { supabase } from '../../supabase';
 import { useSessao } from '../../sessao';
 import { mensagemDeErro } from '../../formato';
@@ -109,6 +109,10 @@ export default function Perfil() {
       />
 
       {msg ? <Aviso texto={msg.texto} erro={msg.erro} /> : null}
+
+      <Secao>Emergência</Secao>
+      <Texto suave>Contatos e dados de saúde que quem está com você no encontro pode ver se algo acontecer.</Texto>
+      <Botao titulo="Dados de emergência" Icone={HeartPulse} tipo="secundario" onPress={() => router.push('/emergencia')} />
 
       <Secao>Conta</Secao>
       <Botao titulo="Sair" Icone={LogOut} tipo="secundario" onPress={sair} />

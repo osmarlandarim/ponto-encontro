@@ -21,7 +21,8 @@ function Start-Banco {
     -v "${testes}:/t:ro" -v "${migrations}:/m:ro" postgres:17 | Out-Null
   for ($i = 0; $i -lt 30; $i++) {
     Start-Sleep 2
-    docker exec $container psql -U postgres -q -c 'select 1' 2>$null | Out-Null
+    # Por TCP: o servidor temporário da inicialização da imagem só escuta no socket
+    docker exec $container psql -h 127.0.0.1 -U postgres -q -c 'select 1' 2>$null | Out-Null
     if ($LASTEXITCODE -eq 0) { break }
   }
   docker exec $container psql -U postgres -q -c 'create database t' | Out-Null
