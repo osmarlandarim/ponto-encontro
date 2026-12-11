@@ -11,7 +11,8 @@ import { infoOpcao, type Votacao } from '../votacoes';
 import { Aviso, Botao, Campo, Cartao, Opcoes, Secao, Texto, type Opcao } from './ui';
 import { esp, raio, useCores } from '../tema';
 
-const CAMPOS = '*, poll_options(*), poll_suggestions(*), poll_votes(user_id, option_id, suggestion_id)';
+// polls aponta duas vezes para poll_options (opções e vencedora): diz qual ligação usar
+const CAMPOS = '*, poll_options!poll_options_poll_id_fkey(*), poll_suggestions(*), poll_votes(user_id, option_id, suggestion_id)';
 
 export function Votacoes({ eventoId, inicio, eu, podeVotar, encerrado, agora }: {
   eventoId: string; inicio: string; eu: string; podeVotar: boolean; encerrado: boolean; agora: number;
