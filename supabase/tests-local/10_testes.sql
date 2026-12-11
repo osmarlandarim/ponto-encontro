@@ -554,6 +554,129 @@ select delete_emergency_info();
 select pg_temp.ok((select count(*)=0 from emergency_info) and (select count(*)=0 from list_emergency_access()), 'apagar remove dados e registro');
 reset role;
 
+-- ===== Votações (013) =====
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+insert into ctx select 'e8', (create_event('Pedal da serra', now()+interval '2 days')).id;
+insert into ctx select 'code8', invite_code from events where id=(select v::uuid from ctx where k='e8');
+select pg_temp.expect_err($$select create_poll((select v::uuid from ctx where k='e8'), 'route', 'Rota', '[{"label":"Serra"}]')$$, 'ERR_INVALID_OPTIONS');
+select pg_temp.expect_err($$select create_poll((select v::uuid from ctx where k='e8'), 'route', 'Rota', '[{"label":"Serra"},{"label":"Lago","url":"ftp://x"}]')$$, 'ERR_INVALID_OPTIONS');
+select pg_temp.expect_err($$select create_poll((select v::uuid from ctx where k='e8'), 'route', 'Rota', '[{"label":"A"},{"label":"B"}]', false, now()+interval '47 hours')$$, 'ERR_INVALID_DEADLINE');
+insert into ctx select 'p1', create_poll((select v::uuid from ctx where k='e8'), 'route', 'Rota',
+  '[{"label":"Serra","url":"https://strava.com/routes/1","distance_km":62,"elevation_m":900},{"label":"Lago","distance_km":45}]', true);
+select pg_temp.ok((select closes_at = (select starts_at from events where id=(select v::uuid from ctx where k='e8')) - interval '4 hours' from polls where id=(select v::uuid from ctx where k='p1')), 'prazo padrão: 4 h antes do início');
+select pg_temp.ok((select count(*)=2 from poll_options where poll_id=(select v::uuid from ctx where k='p1')), 'duas opções');
+select pg_temp.expect_err($$insert into polls (event_id, kind, title, closes_at) values ((select v::uuid from ctx where k='e8'),'route','x',now())$$, '%permission denied%');
+reset role;
+-- C entra convidado pelo link como "talvez"; E fica fora
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select join_event((select v from ctx where k='code8'), 'maybe');
+select vote_poll((select v::uuid from ctx where k='p1'), (select id from poll_options where label='Serra'));
+select vote_poll((select v::uuid from ctx where k='p1'), (select id from poll_options where label='Lago'));   -- troca o voto
+select pg_temp.ok((select count(*)=1 and bool_and(option_id=(select id from poll_options where label='Lago')) from poll_votes), 'C trocou o voto: um só');
+select pg_temp.expect_err($$select promote_suggestion(gen_random_uuid())$$, 'ERR_INVALID_INPUT');
+select vote_poll((select v::uuid from ctx where k='p1'), p_text=>'Volta do lago, 45 km');
+select pg_temp.ok((select count(*)=1 from poll_suggestions) and (select suggestion_id is not null from poll_votes where user_id=auth.uid()), 'C sugeriu outra rota');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000e',false);
+set role authenticated;
+select pg_temp.ok((select count(*)=0 from polls), 'quem não está no evento não vê a votação');
+select pg_temp.expect_err($$select vote_poll((select v::uuid from ctx where k='p1'), p_text=>'x')$$, 'ERR_POLL_NOT_FOUND');
+select join_event((select v from ctx where k='code8'), 'declined');
+select pg_temp.expect_err($$select vote_poll((select v::uuid from ctx where k='p1'), p_text=>'x')$$, 'ERR_CANNOT_VOTE');
+select set_rsvp((select v::uuid from ctx where k='e8'), 'confirmed');
+select vote_poll((select v::uuid from ctx where k='p1'), p_text=>'  VOLTA DO LAGO, 45 KM ');   -- mesma sugestão: apoia
+select pg_temp.ok((select count(*)=1 from poll_suggestions) and (select count(*)=2 from poll_votes where suggestion_id is not null), 'texto igual apoia a sugestão existente');
+select pg_temp.expect_err($$select decide_poll((select v::uuid from ctx where k='p1'))$$, 'ERR_NOT_ORGANIZER');
+reset role;
+-- D (organizador) promove a sugestão: os votos vão junto
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+insert into ctx select 'o3', promote_suggestion((select id from poll_suggestions));
+select pg_temp.ok((select count(*)=3 from poll_options where poll_id=(select v::uuid from ctx where k='p1'))
+                  and (select count(*)=2 from poll_votes where option_id=(select v::uuid from ctx where k='o3'))
+                  and (select count(*)=0 from poll_suggestions), 'sugestão virou opção com os 2 votos');
+reset role;
+-- "Outra" desligada
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+insert into ctx select 'p2', create_poll((select v::uuid from ctx where k='e8'), 'stop', 'Café', '[{"label":"Padaria"},{"label":"Posto"}]', false, now()+interval '1 hour');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select pg_temp.expect_err($$select vote_poll((select v::uuid from ctx where k='p2'), p_text=>'Bar')$$, 'ERR_OTHER_DISABLED');
+reset role;
+select pg_temp.ok((select count(*)=2 from push_deliveries where kind='poll_opened' and (payload->>'poll_id')::uuid=(select v::uuid from ctx where k='p2')), 'nova votação avisa C e E');
+
+-- Prazo: lembrete e fechamento pela contagem
+update polls set created_at = now()-interval '3 hours', closes_at = now()+interval '30 minutes' where id=(select v::uuid from ctx where k='p2');
+set role service_role;
+select run_poll_tasks();
+reset role;
+select pg_temp.ok((select count(*)=3 from push_deliveries where kind='poll_reminder'), 'lembrete para C, D e E, que não votaram');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select vote_poll((select v::uuid from ctx where k='p2'), (select id from poll_options where label='Posto'));
+reset role;
+update polls set closes_at = now()-interval '1 minute' where id in ((select v::uuid from ctx where k='p1'), (select v::uuid from ctx where k='p2'));
+set role service_role;
+select run_poll_tasks();
+create temp table pushes_votacao as select * from claim_push_batch(100) where kind::text like 'poll%';
+reset role;
+select pg_temp.ok((select status='closed' and winner_option_id=(select v::uuid from ctx where k='o3') and decided_by is null from polls where id=(select v::uuid from ctx where k='p1')), 'rota: vence a sugestão promovida (2 votos)');
+select pg_temp.ok((select winner_option_id=(select id from poll_options where label='Posto') from polls where id=(select v::uuid from ctx where k='p2')), 'café: Posto');
+select pg_temp.ok((select count(*)>=2 and bool_and(payload->>'label' is not null) from push_deliveries where kind='poll_result'), 'resultado vai para todos com a opção');
+select pg_temp.ok((select state='skipped' from push_deliveries where kind='poll_reminder' and user_id='00000000-0000-0000-0000-00000000000c'), 'lembrete de quem já votou não sai');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select pg_temp.expect_err($$select vote_poll((select v::uuid from ctx where k='p1'), (select id from poll_options where label='Serra'))$$, 'ERR_POLL_CLOSED');
+reset role;
+
+-- Empate: avisa quem decide, que escolhe (palavra final)
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+insert into ctx select 'p3', create_poll((select v::uuid from ctx where k='e8'), 'meeting_point', 'Ponto de encontro', '[{"label":"Praça"},{"label":"Posto"}]');
+reset role;
+update polls set closes_at = now()-interval '1 minute' where id=(select v::uuid from ctx where k='p3');
+set role service_role;
+select run_poll_tasks();
+reset role;
+select pg_temp.ok((select status='closed' and winner_option_id is null from polls where id=(select v::uuid from ctx where k='p3'))
+                  and (select count(*)=1 from push_deliveries where kind='poll_tie' and user_id='00000000-0000-0000-0000-00000000000d'), 'sem votos: fecha sem vencedora e avisa o organizador');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select decide_poll((select v::uuid from ctx where k='p3'), (select id from poll_options where label='Praça' and poll_id=(select v::uuid from ctx where k='p3')));
+select pg_temp.ok((select winner_option_id is not null and decided_by=auth.uid() from polls where id=(select v::uuid from ctx where k='p3')), 'organizador escolheu');
+select pg_temp.expect_err($$select create_poll((select v::uuid from ctx where k='e8'), 'other', 'Mais uma', '[{"label":"A"},{"label":"B"}]')$$, 'ERR_TOO_MANY');
+reset role;
+
+-- Novo horário puxa o prazo; quem desiste perde o voto
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select delete_poll((select v::uuid from ctx where k='p3'));
+insert into ctx select 'p4', create_poll((select v::uuid from ctx where k='e8'), 'route', 'Rota B', '[{"label":"A"},{"label":"B"}]');
+reset role;
+update events set starts_at = now()+interval '1 day' where id=(select v::uuid from ctx where k='e8');
+select pg_temp.ok((select closes_at <= now()+interval '20 hours' from polls where id=(select v::uuid from ctx where k='p4')), 'evento antecipado: prazo também');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000e',false);
+set role authenticated;
+select vote_poll((select v::uuid from ctx where k='p4'), (select id from poll_options where label='A' and poll_id=(select v::uuid from ctx where k='p4')));
+select set_rsvp((select v::uuid from ctx where k='e8'), 'declined');
+select pg_temp.ok((select count(*)=0 from poll_votes where poll_id=(select v::uuid from ctx where k='p4')), 'quem desistiu perde o voto');
+reset role;
+
+-- Dono ou admin do grupo também decide
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select pg_temp.ok((select not can_decide_polls((select v::uuid from ctx where k='e8'))), 'C (sem papel) não decide');
+select pg_temp.ok((select not can_decide_polls((select v::uuid from ctx where k='e6'))), 'C, membro comum do grupo, não decide');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.ok((select can_decide_polls((select v::uuid from ctx where k='e6'))), 'D, admin do grupo do evento, decide');
+reset role;
+
 -- ===== Sair do grupo e desfazer amizade =====
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
 set role authenticated;

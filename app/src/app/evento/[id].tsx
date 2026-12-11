@@ -11,6 +11,7 @@ import { ORDEM, type Escolhivel, type Prontidao, type Rsvp } from '../../status'
 import { Aviso, Botao, Campo, Cartao, ItemLista, Lista, Secao, Tela, Texto, Vazio } from '../../componentes/ui';
 import { compartilharConvite } from '../../convite';
 import { EscolhaStatus, SeloStatus } from '../../componentes/status';
+import { Votacoes } from '../../componentes/votacoes';
 import { esp, raio, useCores } from '../../tema';
 
 export default function Painel() {
@@ -199,6 +200,8 @@ export default function Painel() {
       ) : null}
 
       <Participantes evento={evento} agora={agora} eu={eu} />
+
+      <Votacoes eventoId={evento.id} inicio={evento.starts_at} eu={eu} podeVotar={!!eu_ && eu_.rsvp !== 'declined'} encerrado={fim} agora={agora} />
 
       <Emergencia evento={evento} minuto={Math.floor(agora / 60000)} />
 

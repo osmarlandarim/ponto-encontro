@@ -11,6 +11,7 @@ export interface EntregaEnviada { id: string; tickets: TicketGravado[]; sent_at:
 /** O que o worker precisa do banco (implementado em supabase.ts). */
 export interface Banco {
   claimDueJobs(limite: number): Promise<Job[]>;
+  runPollTasks(): Promise<number>;
   runAlert(eventId: string): Promise<number>;
   applyTimeout(eventId: string): Promise<number>;
   finishJob(eventId: string, kind: Job["kind"], erro: string | null): Promise<void>;
@@ -130,6 +131,13 @@ export async function despachar(
   const agora = opcoes.agora ?? (() => new Date());
 
   const jobs = await processarJobs(banco);
+  // Votações: fecha as vencidas e manda os lembretes (os pushes entram na fila abaixo)
+  let votacoes = 0;
+  try {
+    votacoes = await banco.runPollTasks();
+  } catch (e) {
+    log("votacoes_erro", { erro: msgErro(e) });
+  }
   const push = { lotes: 0, entregas: 0, enviadas: 0, falhas: 0, tokens_desativados: 0 };
   while (Date.now() - inicio < prazoMs) {
     const lote = await banco.claimPushBatch(100);
@@ -141,7 +149,7 @@ export async function despachar(
     push.falhas += r.falhas;
     push.tokens_desativados += r.tokens_desativados;
   }
-  return { jobs, push, ms: Date.now() - inicio };
+  return { jobs, votacoes, push, ms: Date.now() - inicio };
 }
 
 // ---------------------------------------------------------------------------

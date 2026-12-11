@@ -10,7 +10,22 @@ export type PushKind =
   | "friend_request"
   | "group_invite"
   | "status_update"
-  | "emergency_view";
+  | "emergency_view"
+  | "poll_opened"
+  | "poll_reminder"
+  | "poll_result"
+  | "poll_tie";
+
+/** Dados das votações (migration 013), em push_deliveries.payload. */
+export interface DadosVotacao {
+  poll_id?: string;
+  title?: string;
+  closes_at?: string;
+  label?: string;
+  votes?: number;
+  manual?: boolean;
+  no_votes?: boolean;
+}
 
 /** Uma linha devolvida por claim_push_batch. */
 export interface Entrega {
@@ -29,6 +44,7 @@ export interface Entrega {
   group_name: string | null;
   subject_status?: string | null;           // status_update: o status de quem mudou
   counts?: Record<string, number> | null;   // status_update: confirmados por status
+  payload?: DadosVotacao | null;            // votações
 }
 
 /** Mensagem no formato da API do Expo (sem o campo `to`). */
@@ -182,6 +198,26 @@ export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
         sound: "default",
         priority: "high",
       };
+    case "poll_opened":
+    case "poll_reminder":
+    case "poll_result":
+    case "poll_tie": {
+      const v = e.payload ?? {};
+      const nome = v.title ?? "Votação";
+      const prazo = v.closes_at ? `fecha ${dia(v.closes_at, tz)} às ${hora(v.closes_at, tz)}` : "";
+      const corpo = (resto: string) => [titulo, resto].filter(Boolean).join(" · ");
+      const data = { kind: e.kind, event_id: e.event_id! };
+      if (e.kind === "poll_opened") return { title: `Vote: ${nome}`, body: corpo(prazo), data, sound: "default" };
+      if (e.kind === "poll_reminder") return { title: `Falta seu voto: ${nome}`, body: corpo(prazo), data, sound: "default" };
+      if (e.kind === "poll_tie") {
+        return {
+          title: v.no_votes ? `Ninguém votou: ${nome}` : `Empate: ${nome}`,
+          body: corpo("escolha a opção final"), data, sound: "default",
+        };
+      }
+      const votos = v.manual ? "escolhida pela organização" : v.votes === 1 ? "1 voto" : `${v.votes ?? 0} votos`;
+      return { title: `${nome}: ${v.label ?? ""}`, body: corpo(votos), data, sound: "default" };
+    }
     default: {
       const desconhecido: never = e.kind;
       throw new Error(`kind desconhecido: ${desconhecido}`);

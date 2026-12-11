@@ -41,6 +41,8 @@ class BancoFalso implements Banco {
   verificados: string[] = [];
 
   claimDueJobs() { const j = this.jobs; this.jobs = []; return Promise.resolve(j); }
+  votacoes = 0;
+  runPollTasks() { this.votacoes++; return Promise.resolve(0); }
   runAlert() { return this.falhaNoAlerta ? Promise.reject(new Error("boom")) : Promise.resolve(2); }
   applyTimeout() { return Promise.resolve(1); }
   finishJob(id: string, kind: Job["kind"], erro: string | null) { this.finished.push({ id, kind, erro }); return Promise.resolve(); }
@@ -294,4 +296,29 @@ Deno.test("dados de emergência abertos: avisa o dono, notificação normal", ()
   assertEquals(and.title, "Bia abriu seus dados de emergência");
   assertEquals(and.body, "Pedal");
   assertEquals(and.data, { kind: "emergency_view", event_id: "evt-1" });
+});
+
+Deno.test("votações: convite, lembrete, resultado e empate", () => {
+  const v = { poll_id: "p1", title: "Rota", closes_at: "2026-12-12T00:00:00Z" };   // 21:00 de sexta em SP
+  const aberta = montarConteudo(entrega({ kind: "poll_opened", payload: v }));
+  assertEquals(aberta.title, "Vote: Rota");
+  assertEquals(aberta.body, "Pedal · fecha sex., 11/12 às 21:00");
+  assertEquals(aberta.data, { kind: "poll_opened", event_id: "evt-1" });
+  assertEquals(montarConteudo(entrega({ kind: "poll_reminder", payload: v })).title, "Falta seu voto: Rota");
+
+  const res = montarConteudo(entrega({ kind: "poll_result", payload: { ...v, label: "Serra", votes: 8 } }));
+  assertEquals(res.title, "Rota: Serra");
+  assertEquals(res.body, "Pedal · 8 votos");
+  assertEquals(montarConteudo(entrega({ kind: "poll_result", payload: { ...v, label: "Lago", manual: true } })).body,
+    "Pedal · escolhida pela organização");
+
+  assertEquals(montarConteudo(entrega({ kind: "poll_tie", payload: v })).title, "Empate: Rota");
+  assertEquals(montarConteudo(entrega({ kind: "poll_tie", payload: { ...v, no_votes: true } })).title, "Ninguém votou: Rota");
+});
+
+Deno.test("despachar roda as tarefas das votações", async () => {
+  const b = new BancoFalso();
+  const r = await despachar(b, { prazoMs: 1000 });
+  assertEquals(b.votacoes, 1);
+  assertEquals(r.votacoes, 0);
 });

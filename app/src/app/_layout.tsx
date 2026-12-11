@@ -108,6 +108,7 @@ function Navegacao() {
           <Stack.Screen name="(abas)" options={{ headerShown: false }} />
           <Stack.Screen name="evento/[id]" options={{ title: '' }} />
           <Stack.Screen name="grupos/[id]" options={{ title: 'Grupo' }} />
+          <Stack.Screen name="votacao/nova" options={{ presentation: 'modal', title: 'Nova votação' }} />
           <Stack.Screen name="emergencia/index" options={{ title: 'Dados de emergência' }} />
           <Stack.Screen name="emergencia/ver" options={{ title: 'Emergência' }} />
           <Stack.Screen name="novo-evento" options={{ presentation: 'modal', title: 'Novo evento' }} />

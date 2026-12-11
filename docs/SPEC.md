@@ -30,7 +30,7 @@ App mobile (iOS e Android) que mostra, em tempo real, em que etapa cada particip
 - Exclusão de conta (LGPD).
 
 ### 2.2 Fora do MVP
-Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). Geofence, ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS. QR code de emergência (P15). Lista do que levar e itens obrigatórios (P16). Votações do grupo: rota, ponto de encontro, café (P17).
+Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). Geofence, ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS. QR code de emergência (P15). Lista do que levar e itens obrigatórios (P16).
 
 > As tabelas `external_connections` e `external_connection_tokens` (Strava) já existem no schema, mas não aparecem na interface no MVP.
 
@@ -473,26 +473,37 @@ Referência visual: o protótipo HTML do painel.
      - Item novo depois da confirmação: quem já confirmou recebe "Novo item obrigatório: ..." e o item entra na lista; a pessoa continua confirmada.
   3. **Itens do grupo ("Eu levo").** Coisas que basta uma pessoa levar (bomba, kit de primeiros socorros, câmara reserva, cooler). Qualquer participante adiciona ao evento, alguém toca em "Eu levo" e o nome aparece ao lado. Evita três bombas e nenhum kit. Fica para depois das partes 1 e 2, se o grupo sentir falta.
 
-- **P17 — Votações do grupo (rota e outras decisões).** O organizador escolhe, por evento, como cada ponto fica decidido:
-  - **Definido** (como hoje), o caminho simples e o padrão;
-  - **Votação**, para o grupo escolher.
+- **P17 — Votações do grupo (rota e outras decisões). Feito na migration 013.** O organizador escolhe, por evento, como cada ponto fica decidido:
+  - **Definido** (como hoje), o caminho simples e o padrão: o evento sem votação;
+  - **Votação**, para o grupo escolher. Ela é criada no painel ("Criar votação") e cada evento tem no máximo 3.
 
-  **Decidido:**
-  - A votação é genérica: título e opções. Ela serve para rota, ponto de encontro, parada do café etc. Começa pela rota.
-  - Votação de data e horário fica para depois: o alerta e o prazo dependem do horário, então ela exige um evento "rascunho" sem horário fixo.
-  - O resultado aparece em tempo real para todos.
+  **Decidido e feito:**
+  - **Tipos.** A votação é genérica: Rota, Ponto de encontro, Parada ou Outra decisão (com nome livre). Votação de data e horário fica para depois: o alerta e o prazo dependem do horário, então ela exige um evento "rascunho" sem horário fixo.
+  - **Criar.** 2 ou 3 opções. Na rota, cada opção pode ter link (Strava, Komoot, Wikiloc ou Google Maps), distância e subida; só o nome é obrigatório.
+  - **Prazo.** O padrão é 4 h antes do início, que também é o mais tarde possível; dá para escolher 8 h, 12 h, 1 dia ou 2 dias antes. Assim cabe a votação na noite anterior a um pedal de manhã, e o resultado sai antes do alerta (que é no máximo 3 h antes). Se o evento for antecipado, o prazo acompanha.
+  - **"Outra".** Quem cria a votação decide se ela aceita "Outra" (`allow_other`). Se aceitar:
+    - quem vota pode escrever uma sugestão, e o texto igual a uma já existente conta como apoio a ela;
+    - os outros apoiam votando na sugestão;
+    - quem decide pode promovê-la a opção, e os votos vão junto (até 5 opções);
+    - a sugestão que fica sem voto some.
+  - **Votar.** Votam confirmados, "Talvez" e convidados; o convidado que vota passa a "Talvez". Cada pessoa tem um voto e pode trocar até o prazo. Quem passa a "Não vou" perde o voto.
+  - **Resultado em tempo real** para todos, com barras e contagem.
+  - **Quem decide o final:** o organizador e, em evento de grupo, o dono e os admins do grupo que estão no evento. Eles:
+    - encerram antes pela contagem;
+    - escolhem qualquer opção como final, mesmo depois de fechada, até o fim do evento (palavra final);
+    - apagam a votação.
+  - **No prazo** (`run_poll_tasks`, chamado pelo worker a cada minuto), vence a mais votada. Empate ou nenhum voto fecha sem vencedora e avisa quem decide.
+  - **Avisos:**
 
-  Proposta:
-  - **Criar.** Até 3 opções. Na rota, cada opção tem nome, link (Strava, Komoot, Wikiloc ou Google Maps), distância e altimetria, todos opcionais menos o nome. A votação tem um prazo: por padrão, 4 h antes do início. Dá para pôr um prazo mais cedo, mas não mais tarde que 4 h antes. Assim cabe a votação na noite anterior a um pedal de manhã, e o resultado sai antes do alerta (que é no máximo 3 h antes). Quem decide o final (abaixo) pode encerrar antes do prazo.
-  - **Votar.**
-    - Votam os confirmados e os "Talvez". O convidado que vota passa a "Talvez".
-    - Cada pessoa tem um voto e pode trocar até o prazo.
-  - **Encerrar.**
-    - A mais votada vira o valor do evento (rota, local...), e todos recebem "Rota definida: {opção} ({n} votos)".
-    - **Quem decide o final:** o organizador e, em evento de grupo, também o dono e os admins do grupo. Eles desempatam e podem escolher outra opção por um motivo como chuva: têm sempre a palavra final.
-    - O painel passa a mostrar o resultado, com "Abrir rota" quando há link.
-  - **Avisos.** O convite diz "Vote na rota". Perto do prazo, um lembrete só para quem não votou. No fim, o push do resultado.
-  - *A decidir:* a opção "Outra". Pode ser só uma sugestão em texto, ou ter também apoio dos outros e "promover a opção" pelo organizador.
+    | Push | Quem recebe | Quando |
+    |---|---|---|
+    | `poll_opened` | participantes, menos quem criou | ao criar |
+    | `poll_reminder` | quem não votou | 1 h antes do prazo (ou na metade, se a votação for curta) |
+    | `poll_result` | confirmados e "Talvez" | ao fechar com vencedora |
+    | `poll_tie` | quem decide | empate ou nenhum voto |
+
+    Lembrete de quem já votou, convite de votação fechada, empate já decidido e resultado trocado por uma decisão posterior não são enviados.
+  - O resultado fica na votação: os campos do evento (local, descrição) não mudam.
 
 ## 15. Plano de testes
 
