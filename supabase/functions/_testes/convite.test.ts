@@ -31,3 +31,12 @@ Deno.test("código inválido: 404", () => {
   assertEquals(responder(new URL(BASE + COD + "x"), ANDROID).status, 404);
   assertEquals(responder(new URL("https://x.supabase.co/functions/v1/convite/"), ANDROID).status, 404);
 });
+
+Deno.test("link do grupo: abre ponto://grupo/<code>", async () => {
+  const url = "https://x.supabase.co/functions/v1/convite/g/" + COD;
+  const r = responder(new URL(url), ANDROID);
+  assertEquals(r.status, 302);
+  assertMatch(r.headers.get("Location")!, new RegExp(`^intent://grupo/${COD}#Intent;scheme=ponto;`));
+  assertMatch(await responder(new URL(url + "?sem_app=1"), ANDROID).text(), /convite de grupo/);
+  assertEquals(responder(new URL("https://x.supabase.co/functions/v1/convite/g/abc"), ANDROID).status, 404);
+});

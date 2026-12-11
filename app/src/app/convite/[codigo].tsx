@@ -64,7 +64,7 @@ export default function ConviteRecebido() {
   }
 
   function entrar() {
-    guardarConvitePendente(codigo);
+    guardarConvitePendente({ tipo: 'convite', codigo });
     router.replace('/entrar');
   }
 

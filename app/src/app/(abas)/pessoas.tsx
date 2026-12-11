@@ -2,10 +2,11 @@
 import { useCallback, useState } from 'react';
 import { Alert, Pressable, RefreshControl, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { EllipsisVertical, UserPlus, Users } from 'lucide-react-native';
+import { EllipsisVertical, Share2, UserPlus, Users } from 'lucide-react-native';
 import { supabase } from '../../supabase';
 import { useMeuId } from '../../sessao';
 import { mensagemDeErro } from '../../formato';
+import { compartilharGrupo } from '../../convite';
 import { Aviso, Botao, Campo, Chip, ItemLista, Lista, Secao, Tela, Texto, Vazio } from '../../componentes/ui';
 import { esp, raio, useCores } from '../../tema';
 
@@ -57,6 +58,32 @@ export default function Pessoas() {
         { text: 'Desfazer', style: 'destructive', onPress: () => rodar(() => supabase.rpc('remove_friend', { p_user: a.user_id }), `Você e ${a.display_name} não são mais amigos.`) },
       ],
     );
+  }
+
+  // Link do grupo pelo WhatsApp (ou outro app): quem abre entra direto.
+  // Só dono e admin pegam o link (SPEC R-22).
+  async function convidarPorLink(id: string, nome: string) {
+    setAviso(''); setErro('');
+    const { data, error } = await supabase.rpc('get_group_invite_link', { p_group: id });
+    if (error) return setErro(mensagemDeErro(error));
+    await compartilharGrupo(nome, data as string).catch(() => undefined);
+  }
+
+  async function criarGrupo() {
+    setAviso(''); setErro('');
+    const nome = nomeGrupo.trim();
+    const { data, error } = await supabase.rpc('create_group', { p_name: nome, p_members: [...membros] });
+    if (error) return setErro(mensagemDeErro(error));
+    setAviso(membros.size ? 'Grupo criado. Os amigos recebem o convite para entrar.' : 'Grupo criado.');
+    setNomeGrupo(''); setMembros(new Set());
+    carregar();
+    const id = (data as { id: string } | null)?.id;
+    if (id) {
+      Alert.alert('Chamar mais gente?', 'Mande o link do grupo pelo WhatsApp. Quem abrir entra no grupo, mesmo sem ser seu amigo no Ponto.', [
+        { text: 'Agora não', style: 'cancel' },
+        { text: 'Compartilhar link', onPress: () => convidarPorLink(id, nome) },
+      ]);
+    }
   }
 
   // Sair do grupo. O dono pode sair (a posse passa adiante) ou apagar o grupo.
@@ -198,7 +225,19 @@ export default function Pessoas() {
               {meusGrupos.map((g, i) => (
                 <ItemLista key={g.groups!.id} primeiro={i === 0} nome={g.groups!.name}
                   info={`${g.groups!.group_members[0]?.count ?? 0} pessoas · ${g.role === 'owner' ? 'dono' : g.role === 'admin' ? 'admin' : 'membro'}`}
-                  onPress={() => opcoesGrupo(g)} direita={<EllipsisVertical size={20} color={c.textoSuave} />} />
+                  onPress={() => opcoesGrupo(g)}
+                  direita={
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      {g.role === 'owner' || g.role === 'admin' ? (
+                        <Pressable onPress={() => convidarPorLink(g.groups!.id, g.groups!.name)} hitSlop={4}
+                          accessibilityRole="button" accessibilityLabel={`Compartilhar link do grupo ${g.groups!.name}`}
+                          style={({ pressed }) => ({ width: 48, height: 48, alignItems: 'center', justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}>
+                          <Share2 size={20} color={c.destaque} />
+                        </Pressable>
+                      ) : null}
+                      <EllipsisVertical size={20} color={c.textoSuave} />
+                    </View>
+                  } />
               ))}
             </Lista>
           )}
@@ -217,14 +256,10 @@ export default function Pessoas() {
                   })} />
               ))}
             </View>
-          ) : <Texto estilo="legenda" suave>Adicione amigos para convidá-los ao grupo.</Texto>}
+          ) : <Texto estilo="legenda" suave>Depois de criar, mande o link do grupo pelo WhatsApp.</Texto>}
           <Botao titulo={membros.size ? `Criar grupo e convidar ${membros.size}` : 'Criar grupo'} Icone={Users} tipo="secundario"
             disabled={!nomeGrupo.trim()}
-            onPress={async () => {
-              await rodar(() => supabase.rpc('create_group', { p_name: nomeGrupo.trim(), p_members: [...membros] }),
-                membros.size ? 'Grupo criado. Os amigos recebem o convite para entrar.' : 'Grupo criado.');
-              setNomeGrupo(''); setMembros(new Set());
-            }} />
+            onPress={criarGrupo} />
         </>
       )}
     </Tela>

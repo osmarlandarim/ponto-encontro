@@ -1,6 +1,7 @@
-// Link de convite (SPEC 11). Enquanto não há domínio próprio, o link aponta
+// Links de convite (SPEC 11). Enquanto não há domínio próprio, o link aponta
 // para a Edge Function "convite", que no Android abre o app em
-// ponto://convite/<codigo>. Com o domínio, basta definir EXPO_PUBLIC_CONVITE_URL.
+// ponto://convite/<codigo> (evento) ou ponto://grupo/<codigo> (grupo).
+// Com o domínio, basta definir EXPO_PUBLIC_CONVITE_URL.
 import { Share } from 'react-native';
 import { SUPABASE_URL } from './config';
 import { data, hora } from './formato';
@@ -11,6 +12,10 @@ export function linkDoConvite(codigo: string): string {
   return `${BASE}/e/${codigo}`;
 }
 
+export function linkDoGrupo(codigo: string): string {
+  return `${BASE}/g/${codigo}`;
+}
+
 /** Abre o compartilhar do sistema (WhatsApp aparece entre as opções). */
 export async function compartilharConvite(e: { title: string; starts_at: string; location_name: string | null; invite_code: string }) {
   const onde = e.location_name ? `\n📍 ${e.location_name}` : '';
@@ -19,10 +24,15 @@ export async function compartilharConvite(e: { title: string; starts_at: string;
   });
 }
 
-// Convite aberto sem login: guardado para voltar a ele depois de entrar.
-let pendente: string | null = null;
-export function guardarConvitePendente(codigo: string | null) { pendente = codigo; }
-export function pegarConvitePendente(): string | null {
+export async function compartilharGrupo(nome: string, codigo: string) {
+  await Share.share({ message: `Entre no grupo "${nome}" no Ponto: ${linkDoGrupo(codigo)}` });
+}
+
+// Link aberto sem login: guardado para voltar a ele depois de entrar.
+export type LinkPendente = { tipo: 'convite' | 'grupo'; codigo: string };
+let pendente: LinkPendente | null = null;
+export function guardarConvitePendente(link: LinkPendente | null) { pendente = link; }
+export function pegarConvitePendente(): LinkPendente | null {
   const c = pendente;
   pendente = null;
   return c;

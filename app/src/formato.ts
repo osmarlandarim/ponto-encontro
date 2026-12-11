@@ -67,6 +67,10 @@ const ERROS: Record<string, string> = {
   ERR_INVALID_TITLE: 'Dê um nome ao evento (até 80 caracteres).',
   ERR_INVALID_LOCATION: 'Confira o local.',
   ERR_NOT_FRIEND: 'Só dá para convidar amigos.',
+  ERR_GROUP_INVITE_NOT_FOUND: 'Convite não encontrado. O link pode ter sido trocado pelo dono do grupo.',
+  ERR_GROUP_NOT_FOUND: 'Grupo não encontrado.',
+  ERR_GROUP_FULL: 'Este grupo já está cheio (200 pessoas).',
+  ERR_NOT_GROUP_ADMIN: 'Só o dono ou um admin do grupo pode fazer isso.',
   ERR_TOO_MANY: 'Pessoas demais de uma vez.',
   ERR_TOO_MANY_REQUESTS: 'Muitas tentativas. Espere um pouco.',
 };

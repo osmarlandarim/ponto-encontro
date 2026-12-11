@@ -1,6 +1,8 @@
 // Link de convite provisório (SPEC 11), até existir o domínio próprio.
-//   GET /functions/v1/convite/e/<invite_code>
-// No Android, redireciona para o app (ponto://convite/<code>) com um
+//   GET /functions/v1/convite/e/<invite_code>   convite de evento
+//   GET /functions/v1/convite/g/<code>          link do grupo
+// No Android, redireciona para o app (ponto://convite/<code> ou
+// ponto://grupo/<code>) com um
 // "intent:" do Chrome; sem o app instalado, o Chrome segue para o
 // browser_fallback_url, que mostra um texto explicando.
 // Em outros aparelhos, devolve o texto direto. O Supabase não serve HTML
@@ -9,11 +11,14 @@
 
 export const PACOTE = "br.com.ponto.app";
 const CODIGO = /^[0-9A-Za-z]{22}$/;
+// Letra do caminho → rota do app
+const ROTAS: Record<string, string> = { e: "convite", g: "grupo" };
 
 /** Monta a resposta para um caminho e um User-Agent (separado para testar). */
 export function responder(url: URL, userAgent: string): Response {
   const partes = url.pathname.split("/").filter(Boolean);
-  const i = partes.lastIndexOf("e");
+  const i = partes.findLastIndex((p) => p in ROTAS);
+  const rota = i >= 0 ? ROTAS[partes[i]] : "convite";
   const codigo = i >= 0 ? partes[i + 1] ?? "" : "";
 
   if (!CODIGO.test(codigo)) {
@@ -21,13 +26,13 @@ export function responder(url: URL, userAgent: string): Response {
   }
   if (url.searchParams.has("sem_app")) {
     return texto(200,
-      "Este convite abre no app Ponto, que ainda não está instalado neste celular.\n" +
+      `Este ${rota === "grupo" ? "convite de grupo" : "convite"} abre no app Ponto, que ainda não está instalado neste celular.\n` +
       "Peça o link de instalação a quem te convidou e depois toque no convite de novo.");
   }
   if (/Android/i.test(userAgent)) {
     const volta = new URL(url);
     volta.searchParams.set("sem_app", "1");
-    const intent = `intent://convite/${codigo}#Intent;scheme=ponto;package=${PACOTE};` +
+    const intent = `intent://${rota}/${codigo}#Intent;scheme=ponto;package=${PACOTE};` +
       `S.browser_fallback_url=${encodeURIComponent(volta.toString())};end`;
     return new Response(null, { status: 302, headers: { Location: intent, "Cache-Control": "no-store" } });
   }
