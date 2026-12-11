@@ -343,7 +343,6 @@ reset role;
 
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
 set role authenticated;
-select pg_temp.expect_err($$select leave_group((select v::uuid from ctx where k='g1'))$$, 'ERR_OWNER_CANNOT_LEAVE');
 select set_group_role((select v::uuid from ctx where k='g1'), '00000000-0000-0000-0000-00000000000d', 'admin');
 reset role;
 
@@ -456,6 +455,36 @@ select pg_temp.expect_err($$update event_participants set muted = true$$, '%perm
 select set_readiness((select v::uuid from ctx where k='e6'), 'arrived');
 reset role;
 select pg_temp.ok((select count(*)=0 from push_deliveries where event_id=(select v::uuid from ctx where k='e6') and kind='status_update' and subject_status='arrived'), 'A desligou os avisos no perfil e C silenciou: ninguém avisado');
+
+-- ===== Sair do grupo e desfazer amizade =====
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+set role authenticated;
+insert into ctx select 'g9', (create_group('Saída', array['00000000-0000-0000-0000-00000000000d']::uuid[])).id;
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select respond_group_invite((select v::uuid from ctx where k='g9'), true);
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+set role authenticated;
+select pg_temp.ok((select leave_group((select v::uuid from ctx where k='g9'))='handed_over'), 'dono sai: posse passa adiante');
+select pg_temp.ok((select leave_group((select v::uuid from ctx where k='g9'))='left'), 'sair de novo não dá erro');
+reset role;
+select pg_temp.ok((select owner_id='00000000-0000-0000-0000-00000000000d' from groups where id=(select v::uuid from ctx where k='g9'))
+                  and (select count(*)=1 from group_members where group_id=(select v::uuid from ctx where k='g9') and role='owner' and user_id='00000000-0000-0000-0000-00000000000d'), 'D virou dono, A saiu');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.ok((select leave_group((select v::uuid from ctx where k='g9'))='deleted'), 'último a sair apaga o grupo');
+reset role;
+select pg_temp.ok((select count(*)=0 from groups where id=(select v::uuid from ctx where k='g9')), 'grupo apagado');
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.ok((select count(*)=1 from list_friends() where user_id='00000000-0000-0000-0000-00000000000a' and state='friend'), 'D e A são amigos');
+select remove_friend('00000000-0000-0000-0000-00000000000a');
+select pg_temp.ok((select count(*)=0 from list_friends() where user_id='00000000-0000-0000-0000-00000000000a'), 'amizade desfeita');
+select pg_temp.ok((select count(*)=1 from group_members where group_id=(select v::uuid from ctx where k='g1') and user_id=auth.uid()), 'continua no grupo em comum');
+reset role;
 
 -- ===== Exclusão de conta: posse do grupo passa adiante =====
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);

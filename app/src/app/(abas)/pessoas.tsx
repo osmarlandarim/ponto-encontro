@@ -1,8 +1,8 @@
 // T12 + T13 (primeira versão): amigos, pedidos, grupos e convites de grupo.
 import { useCallback, useState } from 'react';
-import { Pressable, RefreshControl, View } from 'react-native';
+import { Alert, Pressable, RefreshControl, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { UserPlus, Users } from 'lucide-react-native';
+import { EllipsisVertical, UserPlus, Users } from 'lucide-react-native';
 import { supabase } from '../../supabase';
 import { useMeuId } from '../../sessao';
 import { mensagemDeErro } from '../../formato';
@@ -45,6 +45,55 @@ export default function Pessoas() {
     const { error } = await fn();
     if (error) setErro(mensagemDeErro(error));
     else { if (ok) setAviso(ok); carregar(); }
+  }
+
+  // Desfazer amizade: vocês continuam nos grupos e eventos em comum.
+  function desfazerAmizade(a: Amigo) {
+    Alert.alert(
+      `Desfazer amizade com ${a.display_name}?`,
+      'Vocês continuam nos grupos e eventos em comum, mas um não poderá mais convidar o outro diretamente.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Desfazer', style: 'destructive', onPress: () => rodar(() => supabase.rpc('remove_friend', { p_user: a.user_id }), `Você e ${a.display_name} não são mais amigos.`) },
+      ],
+    );
+  }
+
+  // Sair do grupo. O dono pode sair (a posse passa adiante) ou apagar o grupo.
+  function opcoesGrupo(m: Membro) {
+    const g = m.groups!;
+    const pessoas = g.group_members[0]?.count ?? 0;
+    const sair = async () => {
+      setAviso(''); setErro('');
+      const { data, error } = await supabase.rpc('leave_group', { p_group: g.id });
+      if (error) return setErro(mensagemDeErro(error));
+      setAviso(data === 'handed_over' ? `Você saiu de ${g.name}. A posse passou para outra pessoa do grupo.`
+        : data === 'deleted' ? `Você saiu e o grupo ${g.name} foi apagado.` : `Você saiu de ${g.name}.`);
+      carregar();
+    };
+    const apagar = () => Alert.alert(
+      `Apagar ${g.name}?`,
+      'O grupo some para todos. Os eventos já criados continuam.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Apagar', style: 'destructive', onPress: () => rodar(() => supabase.rpc('delete_group', { p_group: g.id }), `Grupo ${g.name} apagado.`) },
+      ],
+    );
+
+    if (m.role !== 'owner') {
+      Alert.alert(`Sair de ${g.name}?`, 'Você deixa de ver o grupo. Os eventos em que você já está continuam.', [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Sair', style: 'destructive', onPress: sair },
+      ]);
+    } else if (pessoas <= 1) {
+      apagar();
+    } else {
+      Alert.alert(g.name, 'Você é o dono. Se sair, a posse passa para um admin ou, se não houver, para o membro mais antigo.', [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Apagar grupo', style: 'destructive', onPress: apagar },
+        { text: 'Sair', onPress: sair },
+      ]);
+    }
   }
 
   async function adicionarPorEmail() {
@@ -105,7 +154,10 @@ export default function Pessoas() {
           <Secao>{`Amigos · ${meusAmigos.length}`}</Secao>
           {meusAmigos.length === 0 ? <Vazio texto="Seus amigos aparecem aqui. Com amigos fica fácil montar grupos e convidar." /> : (
             <Lista>
-              {meusAmigos.map((a, i) => <ItemLista key={a.user_id} primeiro={i === 0} nome={a.display_name} url={a.avatar_url} />)}
+              {meusAmigos.map((a, i) => (
+                <ItemLista key={a.user_id} primeiro={i === 0} nome={a.display_name} url={a.avatar_url}
+                  onPress={() => desfazerAmizade(a)} direita={<EllipsisVertical size={20} color={c.textoSuave} />} />
+              ))}
             </Lista>
           )}
 
@@ -145,7 +197,8 @@ export default function Pessoas() {
             <Lista>
               {meusGrupos.map((g, i) => (
                 <ItemLista key={g.groups!.id} primeiro={i === 0} nome={g.groups!.name}
-                  info={`${g.groups!.group_members[0]?.count ?? 0} pessoas · ${g.role === 'owner' ? 'dono' : g.role === 'admin' ? 'admin' : 'membro'}`} />
+                  info={`${g.groups!.group_members[0]?.count ?? 0} pessoas · ${g.role === 'owner' ? 'dono' : g.role === 'admin' ? 'admin' : 'membro'}`}
+                  onPress={() => opcoesGrupo(g)} direita={<EllipsisVertical size={20} color={c.textoSuave} />} />
               ))}
             </Lista>
           )}

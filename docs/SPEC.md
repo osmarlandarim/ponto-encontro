@@ -216,7 +216,7 @@ Quem não é membro ativo recebe `ERR_GROUP_NOT_FOUND`, para não revelar que o 
 | `delete_group(p_group)` | owner | Apaga o grupo (R-23). | `ERR_GROUP_NOT_FOUND`, `ERR_NOT_GROUP_OWNER` |
 | `invite_to_group(p_group, p_users uuid[])` → `int` | owner, admin | Convida amigos de quem chama (seção 4.5). Quem já está no grupo é ignorado. Devolve quantos foram convidados. | `ERR_GROUP_NOT_FOUND`, `ERR_NOT_GROUP_ADMIN`, `ERR_NOT_FRIEND`, `ERR_TOO_MANY`, `ERR_GROUP_FULL` |
 | `respond_group_invite(p_group, p_accept)` | convidado | Aceita (vira membro ativo) ou recusa (apaga o convite). | `ERR_GROUP_NOT_FOUND` |
-| `leave_group(p_group)` | membro | Sai do grupo. Idempotente. | `ERR_OWNER_CANNOT_LEAVE` |
+| `leave_group(p_group)` | membro | Sai do grupo (ou recusa o convite). Se for o dono, a posse passa para o admin mais antigo, senão para o membro mais antigo; sem ninguém ativo, o grupo é apagado (migration 010). Devolve `left`, `handed_over` ou `deleted`. Idempotente. | — |
 | `remove_group_member(p_group, p_user)` | owner, admin | Owner remove qualquer um; admin, só membros comuns e convites. | `ERR_GROUP_NOT_FOUND`, `ERR_NOT_GROUP_ADMIN`, `ERR_INVALID_USER` (a si mesmo: usar `leave_group`) |
 | `set_group_role(p_group, p_user, p_role)` | owner | `admin` ou `member` muda o papel; `owner` passa a posse e quem chamou vira admin. O alvo precisa ser membro ativo. | `ERR_GROUP_NOT_FOUND`, `ERR_NOT_GROUP_OWNER`, `ERR_INVALID_ROLE`, `ERR_INVALID_USER` |
 | `get_group_invite_link(p_group)` → `text` | owner, admin | Código do link do grupo, criado na primeira chamada. | `ERR_GROUP_NOT_FOUND`, `ERR_NOT_GROUP_ADMIN` |
