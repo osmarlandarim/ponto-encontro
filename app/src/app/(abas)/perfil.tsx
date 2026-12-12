@@ -1,6 +1,6 @@
 // T10 (primeira versão): nome, notificações, sair e excluir conta.
 import { useCallback, useState } from 'react';
-import { Alert, View } from 'react-native';
+import { Alert, Linking, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { Bell, HeartPulse, LogOut } from 'lucide-react-native';
@@ -10,6 +10,7 @@ import { mensagemDeErro } from '../../formato';
 import { desregistrarToken, registrarToken } from '../../notificacoes';
 import { Aviso, Avatar, Botao, Campo, Chave, Secao, Tela, Texto } from '../../componentes/ui';
 import { esp } from '../../tema';
+import { chegadaAutoLigada, desligarChegadaAuto, ligarChegadaAuto, sincronizarCercas, temPermissaoSegundoPlano } from '../../chegadaAutomatica';
 
 export default function Perfil() {
   const sessao = useSessao();
@@ -19,6 +20,7 @@ export default function Perfil() {
   const [msg, setMsg] = useState<{ texto: string; erro?: boolean } | null>(null);
   const [push, setPush] = useState<'ok' | 'negado' | 'erro' | '...'>('...');
   const [avisosGrupo, setAvisosGrupo] = useState(true);
+  const [auto, setAuto] = useState<'off' | 'ok' | 'parcial'>('off');
 
   const carregar = useCallback(async () => {
     const { data } = await supabase.from('profiles').select('display_name, notify_group_updates').eq('id', id).single();
@@ -29,6 +31,8 @@ export default function Perfil() {
     }
     const { status } = await Notifications.getPermissionsAsync();
     setPush(status === 'granted' ? 'ok' : 'negado');
+    if (!(await chegadaAutoLigada())) setAuto('off');
+    else setAuto((await temPermissaoSegundoPlano()) ? 'ok' : 'parcial');
   }, [id]);
 
   useFocusEffect(useCallback(() => { carregar(); }, [carregar]));
@@ -46,6 +50,22 @@ export default function Perfil() {
       setAvisosGrupo(!v);
       setMsg({ texto: mensagemDeErro(error), erro: true });
     }
+  }
+
+  // Chegada e fim automáticos (SPEC P19)
+  async function trocarAuto(v: boolean) {
+    if (!v) {
+      setAuto('off');
+      await desligarChegadaAuto();
+      return;
+    }
+    const r = await ligarChegadaAuto();
+    if (r === 'negado') {
+      setMsg({ texto: 'Sem permissão de localização o app não consegue ver a chegada. Libere nas configurações do celular.', erro: true });
+      return;
+    }
+    setAuto(r === 'ok' ? 'ok' : 'parcial');
+    sincronizarCercas(id).catch(() => undefined);
   }
 
   async function ativarPush() {
@@ -107,6 +127,22 @@ export default function Perfil() {
         valor={avisosGrupo}
         onTrocar={trocarAvisosGrupo}
       />
+
+      <Secao>Localização</Secao>
+      <Chave
+        rotulo="Chegada e fim automáticos"
+        descricao={'Marca "No ponto" quando você chega a um encontro com pino no mapa, e "Finalizei" quando volta para o lugar de onde saiu. Sua localização fica só no celular: o servidor recebe só o status.'}
+        valor={auto !== 'off'}
+        onTrocar={trocarAuto}
+      />
+      {auto === 'parcial' ? (
+        <>
+          <Texto estilo="legenda" suave>
+            {'Sem a permissão "Permitir o tempo todo", o app só confere quando você abre. Para funcionar com o app fechado, escolha essa opção em Localização, nas configurações do app.'}
+          </Texto>
+          <Botao titulo="Abrir configurações" tipo="secundario" compacto onPress={() => Linking.openSettings()} />
+        </>
+      ) : null}
 
       {msg ? <Aviso texto={msg.texto} erro={msg.erro} /> : null}
 

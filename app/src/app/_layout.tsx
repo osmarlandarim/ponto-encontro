@@ -1,6 +1,6 @@
 // Raiz: fontes, tema, sessão, notificações e a pilha de telas.
 import { useEffect } from 'react';
-import { AppState, Platform } from 'react-native';
+import { Alert, AppState, Platform } from 'react-native';
 import { Stack, router } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
@@ -11,6 +11,8 @@ import { useFonts, Figtree_400Regular, Figtree_600SemiBold, Figtree_700Bold } fr
 import { ProvedorSessao, useSessao } from '../sessao';
 import { useOrientacao } from '../orientacao';
 import { pegarConvitePendente } from '../convite';
+import { conferirAoAbrir } from '../chegadaAutomatica';
+import { supabase } from '../supabase';
 import { fonte, useCores } from '../tema';
 import {
   apresentarDoPush, configurarNotificacoes, extrairDadosDoPush, registrarToken, responderAcao,
@@ -90,6 +92,24 @@ function Navegacao() {
     return () => { resposta.remove(); recebida.remove(); };
   }, [logado]);
 
+  // Chegada e fim automáticos (SPEC P19): ao abrir o app, confere a posição.
+  const eu = sessao?.user.id;
+  useEffect(() => {
+    if (!eu) return;
+    let rodando = false;
+    const conferir = async () => {
+      if (rodando) return;
+      rodando = true;
+      try {
+        for (const p of await conferirAoAbrir(eu)) perguntarFim(p.eventoId, p.titulo);
+      } catch { /* sem posição ou sem rede: tenta na próxima vez */ }
+      rodando = false;
+    };
+    conferir();
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') conferir(); });
+    return () => sub.remove();
+  }, [eu]);
+
   if (sessao === undefined) return null;
 
   return (
@@ -124,4 +144,17 @@ function Navegacao() {
       <StatusBar style="auto" />
     </>
   );
+}
+
+/** Voltou ao lugar de saída, mas a saída não foi vista (app fechado): pergunta. */
+function perguntarFim(eventoId: string, titulo: string) {
+  Alert.alert(`Finalizou ${titulo}?`, 'Parece que você voltou para o lugar de onde saiu.', [
+    { text: 'Agora não', style: 'cancel' },
+    {
+      text: 'Finalizar', onPress: async () => {
+        await supabase.rpc('set_readiness', { p_event: eventoId, p_status: 'finished' });
+        router.push({ pathname: '/evento/[id]', params: { id: eventoId } });
+      },
+    },
+  ]);
 }

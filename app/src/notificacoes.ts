@@ -6,6 +6,7 @@ import * as Device from 'expo-device';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { supabase } from './supabase';
+import { registrarSaida } from './chegadaAutomatica';
 
 export const CANAL = 'readiness';
 export const CATEGORIA = 'readiness';   // sem ":" nem "-" (exigência do expo-notifications)
@@ -275,6 +276,7 @@ export async function responderAcao(
       ? await supabase.rpc('set_rsvp', { p_event: evento, p_rsvp: acao.replace('rsvp_', '') })
       : await supabase.rpc('set_readiness', { p_event: evento, p_status: acao });
     if (error) throw new Error(error.message);
+    if (acao === 'on_the_way') registrarSaida(evento, sessao.session.user.id).catch(() => undefined);
     await Notifications.dismissNotificationAsync(resposta.notification.request.identifier);
   } catch (e) {
     resultado = e instanceof Error ? e.message : String(e);

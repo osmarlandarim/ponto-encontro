@@ -86,7 +86,7 @@ export default function ConviteRecebido() {
             <View style={{ gap: esp[3] }}>
               <Texto estilo="titulo">{convite.title}</Texto>
               <Linha Icone={CalendarClock} texto={`${data(convite.starts_at)} às ${hora(convite.starts_at)}`} />
-              {convite.location_name ? <Linha Icone={MapPin} texto={convite.location_name} /> : null}
+              {convite.location_name ? <Linha Icone={MapPin} texto={`Encontro: ${convite.location_name}`} /> : null}
               {convite.description ? <Texto suave>{convite.description}</Texto> : null}
             </View>
           </Cartao>

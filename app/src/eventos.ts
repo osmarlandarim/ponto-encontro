@@ -7,6 +7,7 @@ export interface Participante {
   rsvp: Rsvp;
   readiness: Prontidao | null;
   readiness_updated_at: string | null;
+  readiness_source?: 'user' | 'timeout' | 'system' | 'geofence';   // geofence: chegada/fim automáticos (P19)
   muted: boolean;
   distance_km: number | null;  // "Finalizei" com km             // silenciou os avisos do grupo deste evento
   profiles: { display_name: string; avatar_url: string | null } | null;
@@ -36,7 +37,7 @@ export interface Evento {
 const CAMPOS = `id, organizer_id, title, description, starts_at, ends_at, alert_at, timeout_at,
   location_name, latitude, longitude, status, invite_code, alert_lead_minutes, response_timeout_minutes,
   duration_minutes, end_mode,
-  event_participants(user_id, rsvp, readiness, readiness_updated_at, muted, distance_km, profiles(display_name, avatar_url))`;
+  event_participants(user_id, rsvp, readiness, readiness_updated_at, readiness_source, muted, distance_km, profiles(display_name, avatar_url))`;
 
 /** Eventos de que participo, dos últimos 30 dias em diante, menos os que tirei da lista. */
 export async function listarEventos(eu: string): Promise<Evento[]> {

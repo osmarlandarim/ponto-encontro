@@ -13,6 +13,7 @@ import { compartilharConvite } from '../../convite';
 import { EscolhaStatus, SeloStatus } from '../../componentes/status';
 import { Votacoes } from '../../componentes/votacoes';
 import { esp, raio, useCores } from '../../tema';
+import { chegadaAutoLigada, registrarSaida, sincronizarCercas } from '../../chegadaAutomatica';
 
 export default function Painel() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -61,7 +62,12 @@ export default function Painel() {
     if (error) {
       trocarMeu({ readiness: antes });
       setErro(mensagemDeErro(error));
-    } else setErro('');
+    } else {
+      setErro('');
+      // Chegada e fim automáticos (P19): onde a pessoa está ao sair vira o lugar de saída
+      const cercas = s === 'on_the_way' ? registrarSaida(evento.id, eu) : sincronizarCercas(eu);
+      cercas.catch(() => undefined);
+    }
   }
 
   async function responderConvite(r: Rsvp) {
@@ -170,7 +176,11 @@ export default function Painel() {
           <View style={{ gap: esp[3] }}>
             <Texto>O prazo para responder passou. Se você ainda vai, avise o grupo para combinarem onde se encontrar.</Texto>
             <Botao titulo="Saí atrasado" Icone={Navigation} largo carregando={enviando}
-              onPress={() => acao(() => supabase.rpc('depart_late', { p_event: evento.id }))} />
+              onPress={() => acao(async () => {
+                const r = await supabase.rpc('depart_late', { p_event: evento.id });
+                if (!r.error) registrarSaida(evento.id, eu).catch(() => undefined);
+                return r;
+              })} />
           </View>
         </Cartao>
       ) : null}
@@ -192,6 +202,7 @@ export default function Painel() {
           {janelaAberta
             ? <EscolhaStatus atual={eu_.readiness} onEscolher={escolherStatus} />
             : <Texto suave>Você poderá marcar seu status a partir das {hora(evento.alert_at)}, quando chega o alerta.</Texto>}
+          <DicaAutomatico temPino={evento.latitude != null} />
           {janelaAberta && eu_.readiness && ['on_the_way', 'arrived', 'finished'].includes(eu_.readiness)
             ? <Finalizei participante={eu_} enviando={enviando}
                 onEnviar={(km) => acao(() => supabase.rpc('set_readiness', { p_event: evento.id, p_status: 'finished', p_distance_km: km }))} />
@@ -355,7 +366,7 @@ function Cabecalho({ evento: e, agora }: { evento: Evento; agora: number }) {
         ) : e.status === 'scheduled' && !encerrado(e, agora) ? (
           <Texto estilo="titulo" cor={c.destaque}>Começou às {hora(e.starts_at)}</Texto>
         ) : null}
-        {e.location_name ? <Texto>{e.location_name}</Texto> : null}
+        {e.location_name ? <Texto><Texto estilo="legenda" suave>Encontro: </Texto>{e.location_name}</Texto> : null}
         {e.description ? <Texto suave>{e.description}</Texto> : null}
         {temLocal ? (
           <View style={{ flexDirection: 'row', gap: esp[2], flexWrap: 'wrap' }}>
@@ -403,7 +414,8 @@ function Participantes({ evento: e, agora, eu }: { evento: Evento; agora: number
                 primeiro={i === 0}
                 nome={p.user_id === eu ? `${nomeDe(p)} (você)` : nomeDe(p)}
                 url={p.profiles?.avatar_url}
-                info={g.comStatus && p.readiness_updated_at ? ha(p.readiness_updated_at, agora)
+                info={g.comStatus && p.readiness_updated_at
+                  ? ha(p.readiness_updated_at, agora) + (p.readiness_source === 'geofence' ? ' · automático' : '')
                   : p.user_id === e.organizer_id ? 'Organizador' : undefined}
                 direita={g.comStatus && p.readiness ? <SeloStatus status={p.readiness} /> : null}
               />
@@ -412,5 +424,21 @@ function Participantes({ evento: e, agora, eu }: { evento: Evento; agora: number
         </View>
       ))}
     </>
+  );
+}
+
+/** Lembra que dá para ligar a chegada automática (P19), se o evento tem pino. */
+function DicaAutomatico({ temPino }: { temPino: boolean }) {
+  const [ligada, setLigada] = useState(true);
+  useEffect(() => {
+    let vivo = true;
+    chegadaAutoLigada().then((v) => { if (vivo) setLigada(v); });
+    return () => { vivo = false; };
+  }, []);
+  if (!temPino || ligada) return null;
+  return (
+    <Texto estilo="legenda" suave>
+      {'Este encontro tem pino no mapa. Ligue a "Chegada e fim automáticos" no Perfil para o app marcar No ponto quando você chegar.'}
+    </Texto>
   );
 }

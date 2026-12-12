@@ -23,7 +23,7 @@ export function linkDeAmizade(codigo: string): string {
 
 /** Abre o compartilhar do sistema (WhatsApp aparece entre as opções). */
 export async function compartilharConvite(e: { title: string; starts_at: string; location_name: string | null; invite_code: string }) {
-  const onde = e.location_name ? `\n📍 ${e.location_name}` : '';
+  const onde = e.location_name ? `\n📍 Encontro: ${e.location_name}` : '';
   await Share.share({
     message: `${e.title} · ${data(e.starts_at)} às ${hora(e.starts_at)}${onde}\nConfirme sua presença no Ponto: ${linkDoConvite(e.invite_code)}`,
   });

@@ -47,6 +47,15 @@
           "defaultChannel": "readiness",
           "color": "#c63a2e"
         }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "O Ponto usa sua localização para marcar o pino do encontro e, se você ligar, a chegada e o fim automáticos.",
+          "locationAlwaysAndWhenInUsePermission": "Com a chegada automática ligada, o Ponto percebe quando você chega ao ponto de encontro ou volta para casa, mesmo com o app fechado. Sua localização fica só no celular.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": false
+        }
       ]
     ],
     "extra": {

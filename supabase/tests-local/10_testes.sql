@@ -456,6 +456,35 @@ select set_readiness((select v::uuid from ctx where k='e6'), 'arrived');
 reset role;
 select pg_temp.ok((select count(*)=0 from push_deliveries where event_id=(select v::uuid from ctx where k='e6') and kind='status_update' and subject_status='arrived'), 'A desligou os avisos no perfil e C silenciou: ninguém avisado');
 
+-- ===== Chegada e fim automáticos (015) =====
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.ok((select not set_readiness((select v::uuid from ctx where k='e6'), 'arrived', null, true)), 'automático: já no ponto, nada muda');
+select pg_temp.expect_err($$select set_readiness((select v::uuid from ctx where k='e6'), 'preparing', null, true)$$, 'ERR_INVALID_TRANSITION');
+select pg_temp.expect_err($$select set_readiness((select v::uuid from ctx where k='e6'), 'finished', 10, true)$$, 'ERR_INVALID_TRANSITION');
+select pg_temp.ok((select set_readiness((select v::uuid from ctx where k='e6'), 'finished', null, true)), 'automático: no ponto → finalizou');
+select pg_temp.ok((select readiness='finished' and readiness_source='geofence' and distance_km is null and finished_at is not null
+                     from event_participants where event_id=(select v::uuid from ctx where k='e6') and user_id=auth.uid()), 'origem geofence, sem km');
+select pg_temp.ok((select not set_readiness((select v::uuid from ctx where k='e6'), 'arrived', null, true)), 'automático não volta de finalizou para no ponto');
+select set_readiness((select v::uuid from ctx where k='e6'), 'finished', 31.4);
+select pg_temp.ok((select readiness_source='user' and distance_km=31.4 from event_participants
+                     where event_id=(select v::uuid from ctx where k='e6') and user_id=auth.uid()), 'a pessoa corrige o km depois');
+select set_readiness((select v::uuid from ctx where k='e6'), 'cannot_go');
+select pg_temp.ok((select not set_readiness((select v::uuid from ctx where k='e6'), 'arrived', null, true)), 'automático não passa por cima de "Não vou"');
+select pg_temp.ok((select not set_readiness((select v::uuid from ctx where k='e6'), 'finished', null, true)), 'nem finaliza quem desistiu');
+select set_readiness((select v::uuid from ctx where k='e6'), 'on_the_way');
+reset role;
+update profiles set notify_group_updates = true where id = '00000000-0000-0000-0000-00000000000a';
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.ok((select set_readiness((select v::uuid from ctx where k='e6'), 'arrived', null, true)), 'automático: a caminho → no ponto');
+reset role;
+update profiles set notify_group_updates = false where id = '00000000-0000-0000-0000-00000000000a';
+select pg_temp.ok((select count(*)=1 from event_status_log where event_id=(select v::uuid from ctx where k='e6') and user_id='00000000-0000-0000-0000-00000000000d'
+                     and to_status='arrived' and source='geofence'), 'histórico registra a origem automática');
+select pg_temp.ok((select count(*)=1 from push_deliveries where event_id=(select v::uuid from ctx where k='e6') and kind='status_update'
+                     and subject_status='arrived' and subject_user_id='00000000-0000-0000-0000-00000000000d'), 'chegada automática gera o aviso do grupo (na fila)');
+
 -- ===== Tirar evento da minha lista (011) =====
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
 set role authenticated;

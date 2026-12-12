@@ -11,6 +11,8 @@ import { lerEvento, prazoPara, type Evento } from '../eventos';
 import { Aviso, Botao, Campo, CampoToque, Cartao, Chip, Secao, Tela, Texto } from '../componentes/ui';
 import { FormVotacao, argumentosDaVotacao, novoRascunho, prazosPossiveis, type RascunhoVotacao } from '../componentes/formVotacao';
 import { esp } from '../tema';
+import { PinoEncontro } from '../componentes/pino';
+import type { Coordenadas } from '../localizacao';
 
 interface Amigo { user_id: string; display_name: string; avatar_url: string | null }
 interface Grupo { id: string; name: string }
@@ -40,6 +42,7 @@ export default function NovoEvento() {
   const [titulo, setTitulo] = useState('');
   const [quando, setQuando] = useState(horarioInicial);
   const [local, setLocal] = useState('');
+  const [pino, setPino] = useState<Coordenadas | null>(null);
   const [descricao, setDescricao] = useState('');
   const [antecedencia, setAntecedencia] = useState(30);
   const [duracao, setDuracao] = useState(6);
@@ -63,6 +66,7 @@ export default function NovoEvento() {
       setTitulo(e.title);
       setQuando(new Date(e.starts_at));
       setLocal(e.location_name ?? '');
+      setPino(e.latitude != null && e.longitude != null ? { lat: e.latitude, lng: e.longitude } : null);
       setDescricao(e.description ?? '');
       setAntecedencia(e.alert_lead_minutes);
       setDuracao(e.duration_minutes / 60);
@@ -120,6 +124,8 @@ export default function NovoEvento() {
         title: titulo.trim(),
         starts_at: quando.toISOString(),
         location_name: local.trim() || null,
+        latitude: pino?.lat ?? null,
+        longitude: pino?.lng ?? null,
         description: descricao.trim() || null,
         alert_lead_minutes: antecedencia,
         response_timeout_minutes: prazoPara(antecedencia),
@@ -132,6 +138,7 @@ export default function NovoEvento() {
         const antes: Record<string, unknown> = {
           title: original.title, starts_at: new Date(original.starts_at).toISOString(),
           location_name: original.location_name, description: original.description,
+          latitude: original.latitude, longitude: original.longitude,
           alert_lead_minutes: original.alert_lead_minutes, response_timeout_minutes: original.response_timeout_minutes,
           duration_minutes: original.duration_minutes,
         };
@@ -146,6 +153,8 @@ export default function NovoEvento() {
           p_title: campos.title,
           p_starts_at: campos.starts_at,
           p_location_name: campos.location_name,
+          p_latitude: campos.latitude,
+          p_longitude: campos.longitude,
           p_description: campos.description,
           p_alert_lead_minutes: campos.alert_lead_minutes,
           p_response_timeout_minutes: campos.response_timeout_minutes,
@@ -188,7 +197,8 @@ export default function NovoEvento() {
         <DateTimePicker value={quando} mode={pickerIos} display="spinner" minimumDate={new Date()}
           onChange={(_e, d) => d && juntar(pickerIos, d)} locale="pt-BR" />
       ) : null}
-      <Campo rotulo="Local" value={local} onChangeText={setLocal} placeholder="Endereço ou nome do lugar" />
+      <Campo rotulo="Ponto de encontro" value={local} onChangeText={setLocal} placeholder="Onde o grupo se reúne (endereço ou nome)" />
+      <PinoEncontro valor={pino} onTrocar={setPino} />
       <Campo rotulo="Detalhes (opcional)" value={descricao} onChangeText={setDescricao} multiline
         style={{ minHeight: 72, textAlignVertical: 'top' }} />
 
