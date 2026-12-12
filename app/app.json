@@ -63,6 +63,14 @@
         "projectId": "44adc71f-73b8-4576-bb4b-360c81523ccc"
       }
     },
-    "owner": "osmarlandarim"
+    "owner": "osmarlandarim",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/44adc71f-73b8-4576-bb4b-360c81523ccc",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0
+    }
   }
 }

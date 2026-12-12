@@ -528,6 +528,9 @@ Referência visual: o protótipo HTML do painel.
     - **Fora das duas cercas:** não faz nada.
     - O que for gravado leva `source = 'geofence'` e segue as mesmas regras do servidor (R-ST2, R-ST3).
     - Opcional: uma tarefa periódica (`expo-background-task`) faz a mesma conferência de tempos em tempos com o app em segundo plano. O Android decide quando ela roda (intervalo mínimo de ~15 min e nenhuma garantia), então isso é só um reforço.
+  - **Pendência: fim automático quando a saída não foi vista.** Hoje, se o app estava morto e não viu a pessoa sair, ao abrir em casa ele só **pergunta** "Finalizou?". Se a pessoa ignorar, não finaliza, e a pergunta não se repete naquele evento. Ideia em aberto: finalizar sozinho (só avisando) quando a pessoa esteve "No ponto". Antes de decidir, considerar quem **saiu atrasado** (R-18) e encontrou o grupo no caminho, sem passar pelo ponto:
+    - Com o celular vendo as cercas, esse caso já funciona: "Saí atrasado" e "A caminho" gravam o lugar de saída; ao voltar depois de 30 min fora (e depois do início), a pessoa passa de `on_the_way` para `finished` sozinha.
+    - Com o app morto, a pessoa fica em `on_the_way` sem nunca ter ficado `arrived`. A regra "esteve No ponto" não a cobriria, e ela continuaria só recebendo a pergunta. Alternativas: considerar também "saiu atrasado" ou "A caminho há mais de X horas", ou finalizar sozinho quando o evento encerrar e a pessoa estiver em `on_the_way` com a saída gravada.
   - **Servidor:** `readiness_source` ganha o valor `geofence`, para o painel mostrar "chegou (automático)". O aviso do grupo (9.1.2) funciona igual.
   - **Privacidade:** nenhuma coordenada da pessoa sai do celular, só a mudança de status. A política de privacidade e a tela de permissão precisam dizer isso.
 

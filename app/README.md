@@ -45,6 +45,24 @@ npx eas-cli@latest build --profile preview --platform android
 
 No fim aparece um link e um QR code para instalar o APK no celular.
 
+## Atualizar quem já instalou (fora da loja)
+
+**Mudança só de código** (telas, regras, textos): vai pelo EAS Update, sem APK novo. O app baixa ao abrir e oferece reiniciar.
+
+```powershell
+npx eas-cli@latest update --channel preview --environment preview --message "o que mudou"
+```
+
+A atualização só chega a APKs com o mesmo `runtimeVersion`, que é a `version` do [app.json](app.json) (policy `appVersion`).
+
+**Mudança nativa** (pacote novo com código nativo, permissão, plugin ou SDK no `app.json`): suba a `version` do [app.json](app.json) (ex.: 0.1.0 → 0.2.0), gere o APK e registre a build para o app avisar quem está na versão antiga (migration 016):
+
+```powershell
+npx supabase db query --remote "insert into app_releases (platform, version_code, version_name, url, notes) values ('android', <versionCode>, '<version>', '<link do APK>', 'o que mudou')"
+```
+
+O `versionCode` aparece em `eas build:view <id>` (`appBuildVersion`) e sobe sozinho a cada build do perfil `preview`. Com `required = true`, a versão anterior deixa de abrir sem atualizar.
+
 ## Comandos
 
 ```powershell

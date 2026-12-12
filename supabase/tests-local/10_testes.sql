@@ -485,6 +485,18 @@ select pg_temp.ok((select count(*)=1 from event_status_log where event_id=(selec
 select pg_temp.ok((select count(*)=1 from push_deliveries where event_id=(select v::uuid from ctx where k='e6') and kind='status_update'
                      and subject_status='arrived' and subject_user_id='00000000-0000-0000-0000-00000000000d'), 'chegada automática gera o aviso do grupo (na fila)');
 
+-- ===== Versões do app (016) =====
+insert into app_releases (platform, version_code, version_name, url, required) values
+  ('android', 5, '0.1.0', 'https://exemplo.com/5.apk', true),
+  ('android', 7, '0.1.0', 'https://exemplo.com/7.apk', false),
+  ('android', 6, '0.1.0', 'https://exemplo.com/6.apk', false);
+set role anon;
+select pg_temp.ok((select version_code=7 and not required from latest_app_release('android', 5)), 'mais nova, sem obrigatória acima da instalada');
+select pg_temp.ok((select version_code=7 and required from latest_app_release('android', 4)), 'obrigatória no meio do caminho: obriga');
+select pg_temp.ok((select count(*)=0 from latest_app_release('android', 7)), 'já na mais nova: nada');
+select pg_temp.expect_err($$insert into app_releases (platform, version_code, version_name, url) values ('android', 9, 'x', 'https://x')$$, '%permission denied%');
+reset role;
+
 -- ===== Tirar evento da minha lista (011) =====
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
 set role authenticated;

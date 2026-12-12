@@ -10,6 +10,7 @@ import { mensagemDeErro } from '../../formato';
 import { desregistrarToken, registrarToken } from '../../notificacoes';
 import { Aviso, Avatar, Botao, Campo, Chave, Secao, Tela, Texto } from '../../componentes/ui';
 import { esp } from '../../tema';
+import { textoVersao, verificarAtualizacoes } from '../../atualizacao';
 import { chegadaAutoLigada, desligarChegadaAuto, ligarChegadaAuto, sincronizarCercas, temPermissaoSegundoPlano } from '../../chegadaAutomatica';
 
 export default function Perfil() {
@@ -153,6 +154,13 @@ export default function Perfil() {
       <Secao>Conta</Secao>
       <Botao titulo="Sair" Icone={LogOut} tipo="secundario" onPress={sair} />
       <Botao titulo="Excluir conta" tipo="perigo" onPress={excluirConta} />
+
+      <Texto estilo="legenda" suave>{textoVersao()}</Texto>
+      <Botao titulo="Procurar atualização" tipo="discreto" compacto onPress={async () => {
+        const r = await verificarAtualizacoes(true);
+        if (r === 'nada') setMsg({ texto: 'Você já está com a versão mais nova.' });
+        else if (r === 'erro') setMsg({ texto: 'Não deu para procurar agora. Confira a internet.', erro: true });
+      }} />
     </Tela>
   );
 }

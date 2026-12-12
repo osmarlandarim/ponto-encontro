@@ -12,6 +12,7 @@ import { ProvedorSessao, useSessao } from '../sessao';
 import { useOrientacao } from '../orientacao';
 import { pegarConvitePendente } from '../convite';
 import { conferirAoAbrir } from '../chegadaAutomatica';
+import { verificarAtualizacoes } from '../atualizacao';
 import { supabase } from '../supabase';
 import { fonte, useCores } from '../tema';
 import {
@@ -91,6 +92,13 @@ function Navegacao() {
     });
     return () => { resposta.remove(); recebida.remove(); };
   }, [logado]);
+
+  // Versão nova (APK ou código pelo EAS Update): ao abrir e ao voltar para o app.
+  useEffect(() => {
+    verificarAtualizacoes();
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') verificarAtualizacoes(); });
+    return () => sub.remove();
+  }, []);
 
   // Chegada e fim automáticos (SPEC P19): ao abrir o app, confere a posição.
   const eu = sessao?.user.id;
