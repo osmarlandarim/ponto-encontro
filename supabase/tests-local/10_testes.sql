@@ -497,6 +497,8 @@ select pg_temp.ok((select count(*)=0 from latest_app_release('android', 7)), 'j�
 select pg_temp.expect_err($$insert into app_releases (platform, version_code, version_name, url) values ('android', 9, 'x', 'https://x')$$, '%permission denied%');
 reset role;
 
+select pg_temp.ok((select public and file_size_limit=52428800 from storage.buckets where id='apk'), 'bucket apk público, até 50 MB');
+
 -- ===== Tirar evento da minha lista (011) =====
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
 set role authenticated;

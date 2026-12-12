@@ -45,3 +45,7 @@ yarn-error.*
 # variável de ambiente GOOGLE_SERVICES_JSON (veja app.config.ts).
 *firebase-adminsdk*.json
 *service-account*.json
+
+# Chave de assinatura baixada da Expo para o build local (scripts/apk-local.ps1)
+credentials.json
+credentials/

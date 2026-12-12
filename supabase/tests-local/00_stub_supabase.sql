@@ -19,3 +19,10 @@ create publication supabase_realtime;
 -- automática a anon/authenticated/service_role (as migrations concedem
 -- explicitamente). Funções novas continuam executáveis por padrão.
 alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+
+-- Storage (só o que a migration 017 usa)
+create schema if not exists storage;
+create table if not exists storage.buckets (
+  id text primary key, name text not null, public boolean default false,
+  file_size_limit bigint, allowed_mime_types text[]
+);
