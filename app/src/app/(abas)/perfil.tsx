@@ -1,35 +1,49 @@
 // T10 (primeira versão): nome, notificações, sair e excluir conta.
 import { useCallback, useState } from 'react';
-import { Alert, Linking, View } from 'react-native';
+import { Alert, Linking, Pressable, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import * as Notifications from 'expo-notifications';
-import { Bell, HeartPulse, LogOut } from 'lucide-react-native';
+import { Bell, HeartPulse, KeyRound, LogOut } from 'lucide-react-native';
 import { supabase } from '../../supabase';
 import { useSessao } from '../../sessao';
 import { mensagemDeErro } from '../../formato';
 import { desregistrarToken, registrarToken } from '../../notificacoes';
-import { Aviso, Avatar, Botao, Campo, Chave, Secao, Tela, Texto } from '../../componentes/ui';
-import { esp } from '../../tema';
+import { Aviso, Botao, Campo, Chave, Secao, Tela, Texto } from '../../componentes/ui';
+import { FotoEditavel } from '../../componentes/foto';
+import { caminhoDaUrl, urlDaFoto } from '../../fotos';
+import { esp, useCores } from '../../tema';
 import { textoVersao, verificarAtualizacoes } from '../../atualizacao';
 import { chegadaAutoLigada, desligarChegadaAuto, ligarChegadaAuto, sincronizarCercas, temPermissaoSegundoPlano } from '../../chegadaAutomatica';
 
 export default function Perfil() {
   const sessao = useSessao();
   const id = sessao?.user.id ?? '';
+  const c = useCores();
   const [nome, setNome] = useState('');
   const [nomeSalvo, setNomeSalvo] = useState('');
+  const [foto, setFoto] = useState<string | null>(null);
+  const [msgFoto, setMsgFoto] = useState<{ texto: string; erro?: boolean } | null>(null);
   const [msg, setMsg] = useState<{ texto: string; erro?: boolean } | null>(null);
   const [push, setPush] = useState<'ok' | 'negado' | 'erro' | '...'>('...');
   const [avisosGrupo, setAvisosGrupo] = useState(true);
   const [auto, setAuto] = useState<'off' | 'ok' | 'parcial'>('off');
+  const [total, setTotal] = useState<{ amigos: number; grupos: number } | null>(null);
 
   const carregar = useCallback(async () => {
-    const { data } = await supabase.from('profiles').select('display_name, notify_group_updates').eq('id', id).single();
+    const { data } = await supabase.from('profiles').select('display_name, avatar_url, notify_group_updates').eq('id', id).single();
     if (data) {
       setNome(data.display_name);
       setNomeSalvo(data.display_name);
+      setFoto(data.avatar_url);
       setAvisosGrupo(data.notify_group_updates);
     }
+    Promise.all([
+      supabase.rpc('list_friends'),
+      supabase.from('group_members').select('group_id', { count: 'exact', head: true }).eq('user_id', id).eq('status', 'active'),
+    ]).then(([a, g]) => {
+      if (a.error || g.error) return;   // sem rede: mantém o que já estava
+      setTotal({ amigos: ((a.data ?? []) as { state: string }[]).filter((x) => x.state === 'friend').length, grupos: g.count ?? 0 });
+    });
     const { status } = await Notifications.getPermissionsAsync();
     setPush(status === 'granted' ? 'ok' : 'negado');
     if (!(await chegadaAutoLigada())) setAuto('off');
@@ -42,6 +56,13 @@ export default function Perfil() {
     const { error } = await supabase.from('profiles').update({ display_name: nome.trim() }).eq('id', id);
     if (error) setMsg({ texto: mensagemDeErro(error), erro: true });
     else { setNomeSalvo(nome.trim()); setMsg({ texto: 'Nome salvo.' }); }
+  }
+
+  async function salvarFoto(caminho: string | null) {
+    const url = urlDaFoto(caminho);
+    const { error } = await supabase.from('profiles').update({ avatar_url: url }).eq('id', id);
+    if (!error) setFoto(url);
+    return { error };
   }
 
   async function trocarAvisosGrupo(v: boolean) {
@@ -105,12 +126,26 @@ export default function Perfil() {
   return (
     <Tela titulo="Perfil">
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: esp[3] }}>
-        <Avatar nome={nomeSalvo || '?'} />
+        <FotoEditavel nome={nomeSalvo || '?'} url={foto} caminho={caminhoDaUrl(foto)} pasta={`pessoas/${id}`} rotulo="Sua foto"
+          salvar={salvarFoto} onMsg={setMsgFoto} />
         <View style={{ flex: 1 }}>
           <Texto estilo="subtitulo">{nomeSalvo}</Texto>
           <Texto estilo="legenda" suave>{sessao?.user.email}</Texto>
+          {total ? (
+            <View style={{ flexDirection: 'row', gap: esp[4] }}>
+              {([['amigos', total.amigos, 'amigo', 'amigos'], ['grupos', total.grupos, 'grupo', 'grupos']] as const).map(([aba, n, um, varios]) => (
+                <Pressable key={aba} onPress={() => router.navigate({ pathname: '/pessoas', params: { aba } })}
+                  accessibilityRole="link" hitSlop={4}
+                  style={({ pressed }) => ({ minHeight: 40, justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}>
+                  <Texto estilo="rotulo" cor={c.destaque}>{`${n} ${n === 1 ? um : varios}`}</Texto>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
         </View>
       </View>
+
+      {msgFoto ? <Aviso texto={msgFoto.texto} erro={msgFoto.erro} /> : null}
 
       <Campo rotulo="Seu nome" value={nome} onChangeText={setNome} maxLength={60} />
       <Botao titulo="Salvar nome" tipo="secundario" disabled={!nome.trim() || nome.trim() === nomeSalvo} onPress={salvarNome} />
@@ -152,6 +187,7 @@ export default function Perfil() {
       <Botao titulo="Dados de emergência" Icone={HeartPulse} tipo="secundario" onPress={() => router.push('/emergencia')} />
 
       <Secao>Conta</Secao>
+      <Botao titulo="Trocar senha" Icone={KeyRound} tipo="secundario" onPress={() => router.push('/nova-senha')} />
       <Botao titulo="Sair" Icone={LogOut} tipo="secundario" onPress={sair} />
       <Botao titulo="Excluir conta" tipo="perigo" onPress={excluirConta} />
 

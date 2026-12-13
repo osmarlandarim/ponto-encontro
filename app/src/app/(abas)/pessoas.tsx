@@ -1,18 +1,19 @@
 // T12 + T13 (primeira versão): amigos, pedidos, grupos e convites de grupo.
 import { useCallback, useState } from 'react';
 import { Alert, Pressable, RefreshControl, View } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { ChevronRight, EllipsisVertical, Link2, Share2, UserPlus, Users } from 'lucide-react-native';
 import { supabase } from '../../supabase';
 import { useMeuId } from '../../sessao';
 import { mensagemDeErro } from '../../formato';
+import { urlDaFoto } from '../../fotos';
 import { compartilharGrupo, compartilharMeuLink } from '../../convite';
 import { Aviso, Botao, Campo, Chip, ItemLista, Lista, Secao, Tela, Texto, Vazio } from '../../componentes/ui';
 import { esp, raio, useCores } from '../../tema';
 
 interface Amigo { user_id: string; display_name: string; avatar_url: string | null; state: 'friend' | 'incoming' | 'outgoing' }
 interface Sugestao { user_id: string; display_name: string; avatar_url: string | null; shared_events: number }
-interface Membro { status: 'invited' | 'active'; role: string; groups: { id: string; name: string; group_members: { count: number }[] } | null }
+interface Membro { status: 'invited' | 'active'; role: string; groups: { id: string; name: string; photo_path: string | null; group_members: { count: number }[] } | null }
 
 export default function Pessoas() {
   const c = useCores();
@@ -32,7 +33,7 @@ export default function Pessoas() {
     setCarregando(true);
     const [a, g, s] = await Promise.all([
       supabase.rpc('list_friends'),
-      supabase.from('group_members').select('status, role, groups(id, name, group_members(count))').eq('user_id', eu),
+      supabase.from('group_members').select('status, role, groups(id, name, photo_path, group_members(count))').eq('user_id', eu),
       supabase.rpc('list_friend_suggestions', { p_limit: 10 }),
     ]);
     if (a.error || g.error) setErro(mensagemDeErro(a.error ?? g.error));
@@ -44,6 +45,14 @@ export default function Pessoas() {
   }, [eu]);
 
   useFocusEffect(useCallback(() => { carregar(); }, [carregar]));
+
+  // "3 grupos" no Perfil abre direto na aba. Limpa o pedido para valer de novo.
+  const { aba: pedida } = useLocalSearchParams<{ aba?: string }>();
+  useFocusEffect(useCallback(() => {
+    if (pedida !== 'amigos' && pedida !== 'grupos') return;
+    setAba(pedida);
+    router.setParams({ aba: undefined });
+  }, [pedida]));
 
   async function rodar(fn: () => PromiseLike<{ error: unknown }>, ok?: string) {
     setAviso(''); setErro('');
@@ -208,7 +217,7 @@ export default function Pessoas() {
               <Secao>Convites de grupo</Secao>
               <Lista>
                 {convitesGrupo.map((g, i) => (
-                  <ItemLista key={g.groups!.id} primeiro={i === 0} nome={g.groups!.name} onPress={() => abrirGrupo(g.groups!.id)}
+                  <ItemLista key={g.groups!.id} primeiro={i === 0} nome={g.groups!.name} url={urlDaFoto(g.groups!.photo_path)} onPress={() => abrirGrupo(g.groups!.id)}
                     direita={
                       <View style={{ flexDirection: 'row', gap: esp[2] }}>
                         <Botao titulo="Entrar" compacto onPress={() => rodar(() => supabase.rpc('respond_group_invite', { p_group: g.groups!.id, p_accept: true }))} />
@@ -224,7 +233,7 @@ export default function Pessoas() {
           {meusGrupos.length === 0 ? <Vazio texto="Crie um grupo com quem sai sempre com você. Ao criar um evento, é só escolher o grupo." /> : (
             <Lista>
               {meusGrupos.map((g, i) => (
-                <ItemLista key={g.groups!.id} primeiro={i === 0} nome={g.groups!.name}
+                <ItemLista key={g.groups!.id} primeiro={i === 0} nome={g.groups!.name} url={urlDaFoto(g.groups!.photo_path)}
                   info={`${g.groups!.group_members[0]?.count ?? 0} pessoas · ${g.role === 'owner' ? 'dono' : g.role === 'admin' ? 'admin' : 'membro'}`}
                   onPress={() => abrirGrupo(g.groups!.id)}
                   direita={

@@ -516,6 +516,47 @@ reset role;
 
 select pg_temp.ok((select public and file_size_limit=52428800 from storage.buckets where id='apk'), 'bucket apk público, até 50 MB');
 
+-- ===== Fotos (019) =====
+select pg_temp.ok((select public and file_size_limit=1048576 from storage.buckets where id='fotos'), 'bucket fotos público, até 1 MB');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+set role authenticated;
+insert into storage.objects (bucket_id, name) values ('fotos', 'pessoas/00000000-0000-0000-0000-00000000000a/foto0001.jpg');
+select pg_temp.ok((select count(*)=1 from storage.objects), 'A grava a própria foto');
+insert into storage.objects (bucket_id, name) select 'fotos', 'grupos/' || v || '/grupo001.jpg' from ctx where k='g1';
+select set_group_photo((select v from ctx where k='g1')::uuid, 'grupos/' || (select v from ctx where k='g1') || '/grupo001.jpg');
+select pg_temp.ok((select photo_path like 'grupos/%/grupo001.jpg' from groups where id=(select v from ctx where k='g1')::uuid), 'dono troca a foto do grupo');
+select pg_temp.expect_err($$select set_group_photo((select v from ctx where k='g1')::uuid, 'pessoas/00000000-0000-0000-0000-00000000000a/foto0001.jpg')$$, 'ERR_INVALID_INPUT');
+select pg_temp.expect_err($$select set_group_photo((select v from ctx where k='g1')::uuid, 'https://exemplo.com/x.jpg')$$, 'ERR_INVALID_INPUT');
+select pg_temp.expect_err($$insert into storage.objects (bucket_id, name) values ('fotos', 'pessoas/00000000-0000-0000-0000-00000000000a/../b/foto0001.jpg')$$, '%row-level security%');
+select pg_temp.expect_err($$insert into storage.objects (bucket_id, name) values ('apk', 'pessoas/00000000-0000-0000-0000-00000000000a/foto0001.jpg')$$, '%row-level security%');
+insert into ctx select 'link_foto', get_group_invite_link((select v from ctx where k='g1')::uuid);
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select pg_temp.ok((select count(*)=0 from storage.objects), 'C não enxerga os arquivos de A nem os do grupo');
+delete from storage.objects;
+select pg_temp.expect_err($$insert into storage.objects (bucket_id, name) values ('fotos', 'pessoas/00000000-0000-0000-0000-00000000000a/foto0002.jpg')$$, '%row-level security%');
+select pg_temp.expect_err($$insert into storage.objects (bucket_id, name) select 'fotos', 'grupos/' || v || '/grupo002.jpg' from ctx where k='g1'$$, '%row-level security%');
+select pg_temp.expect_err($$select set_group_photo((select v from ctx where k='g1')::uuid, null)$$, 'ERR_NOT_GROUP_ADMIN');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000b',false);
+set role authenticated;
+select pg_temp.expect_err($$select set_group_photo((select v from ctx where k='g1')::uuid, null)$$, 'ERR_GROUP_NOT_FOUND');
+reset role;
+select pg_temp.ok((select count(*)=2 from storage.objects), 'C não apagou a foto de ninguém');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select set_group_photo((select v from ctx where k='g1')::uuid, null);
+delete from storage.objects where name like 'grupos/%';
+select pg_temp.ok((select photo_path is null from groups where id=(select v from ctx where k='g1')::uuid), 'admin remove a foto do grupo');
+reset role;
+select pg_temp.ok((select count(*)=1 from storage.objects), 'admin apaga só o arquivo do grupo');
+select set_config('request.jwt.claim.sub','',false);
+set role anon;
+select pg_temp.ok((select group_photo_path is null and member_count > 0 from get_group_invite((select v from ctx where k='link_foto'))), 'convite do grupo abre sem login');
+select pg_temp.expect_err($$insert into storage.objects (bucket_id, name) values ('fotos', 'pessoas/00000000-0000-0000-0000-00000000000a/foto0003.jpg')$$, '%');
+reset role;
+
 -- ===== Tirar evento da minha lista (011) =====
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
 set role authenticated;

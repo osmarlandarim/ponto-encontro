@@ -56,7 +56,7 @@ export type Cores = { [K in keyof typeof cores.claro]: string };
 
 export const esp = { 1: 4, 2: 8, 3: 12, 4: 16, 6: 24, 8: 32 } as const;
 export const raio = { sm: 8, md: 12, lg: 20, pilula: 999 } as const;
-export const tamanho = { toqueMin: 48, avatar: 40, icone: 20 } as const;
+export const tamanho = { toqueMin: 48, avatar: 40, foto: 72, icone: 20 } as const;
 
 /** Nomes das fontes carregadas em src/app/_layout.tsx (useFonts). */
 export const fonte = {

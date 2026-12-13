@@ -119,7 +119,7 @@ Todo horário em `timestamptz` (UTC). Todo id em `uuid`, exceto `event_status_lo
 | `profiles` | `id`, `display_name`, `avatar_url`, `timezone` (padrão `America/Sao_Paulo`), `created_at`, `updated_at`, `deleted_at` | Criado por trigger em `auth.users` no primeiro login, com nome e foto do Google se houver. **Não tem FK para `auth.users`**: o perfil sobrevive, anonimizado, à exclusão da conta. `timezone` precisa existir em `pg_timezone_names`. Nome com 1 a 60 caracteres. |
 | `friendships` | `requester_id`, `addressee_id`, `state` (`pending` \| `accepted`), `created_at`, `accepted_at` | Uma linha por par (índice único em `least`/`greatest` dos dois ids). |
 | `friend_codes` | `user_id`, `code` (12 caracteres base62), `created_at` | Código do link de amizade. Criado na primeira vez que a pessoa pede o link. Ninguém lê pelo cliente. |
-| `groups` | `id`, `owner_id`, `name` (1 a 60 caracteres), `created_at`, `updated_at` | `owner_id` acompanha o membro com `role = owner`. |
+| `groups` | `id`, `owner_id`, `name` (1 a 60 caracteres), `photo_path` (caminho no bucket `fotos`, migration 019), `created_at`, `updated_at` | `owner_id` acompanha o membro com `role = owner`. |
 | `group_members` | `group_id`, `user_id`, `role` (`owner` \| `admin` \| `member`), `status` (`invited` \| `active`), `invited_by?`, `invited_at`, `joined_at?` | PK `(group_id, user_id)`. Um `owner` por grupo. `joined_at` nulo enquanto convidado. |
 | `group_invite_codes` | `group_id`, `code` (22 caracteres base62), `created_at` | Código do link do grupo. Ninguém lê pelo cliente; owner e admin pegam por função. |
 | `external_connections`, `external_connection_tokens` | — | Strava. Sem uso no MVP. |
@@ -163,7 +163,7 @@ Todo horário em `timestamptz` (UTC). Todo id em `uuid`, exceto `event_status_lo
 | R-19 | **Convidar para o evento.** Só o organizador, antes de `starts_at`. Pode escolher um grupo de que é membro ativo (entram todos os membros ativos) e/ou pessoas avulsas, que precisam ser amigas dele ou membros do grupo escolhido. Cada convidado entra com `rsvp = invited` e `joined_via = invite` e recebe um push. Quem já participa (inclusive quem recusou) é ignorado. O primeiro grupo usado fica em `events.group_id`. O link de convite continua valendo para quem não está na lista. |
 | R-20 | O push de convite é descartado se a pessoa responder antes do envio, se o evento for cancelado ou se começar. |
 | R-21 | **Pedido de amizade.** No máximo 50 pedidos pendentes enviados por pessoa. Um push por par, mesmo se o pedido for cancelado e feito de novo. O push é descartado se o pedido for respondido antes do envio. |
-| R-22 | **Papéis no grupo.** Owner: renomeia, apaga o grupo, define admins e passa a posse (vira admin). Admin: convida amigos, gera e troca o link do grupo, renomeia e remove membros comuns. Membro: usa o grupo para convidar a eventos que organiza e pode sair. O owner só sai depois de passar a posse ou apagar o grupo. |
+| R-22 | **Papéis no grupo.** Owner: renomeia, apaga o grupo, define admins e passa a posse (vira admin). Admin: convida amigos, gera e troca o link do grupo, renomeia, troca a foto e remove membros comuns. Membro: usa o grupo para convidar a eventos que organiza e pode sair. O owner só sai depois de passar a posse ou apagar o grupo. |
 | R-23 | Apagar um grupo não apaga os eventos dele: `events.group_id` fica nulo. |
 
 ## 7. API (funções Postgres chamadas por RPC no Supabase)
@@ -219,10 +219,11 @@ Quem não é membro ativo recebe `ERR_GROUP_NOT_FOUND`, para não revelar que o 
 | `respond_group_invite(p_group, p_accept)` | convidado | Aceita (vira membro ativo) ou recusa (apaga o convite). | `ERR_GROUP_NOT_FOUND` |
 | `leave_group(p_group)` | membro | Sai do grupo (ou recusa o convite). Se for o dono, a posse passa para o admin mais antigo, senão para o membro mais antigo; sem ninguém ativo, o grupo é apagado (migration 010). Devolve `left`, `handed_over` ou `deleted`. Idempotente. | — |
 | `remove_group_member(p_group, p_user)` | owner, admin | Owner remove qualquer um; admin, só membros comuns e convites. | `ERR_GROUP_NOT_FOUND`, `ERR_NOT_GROUP_ADMIN`, `ERR_INVALID_USER` (a si mesmo: usar `leave_group`) |
+| `set_group_photo(p_group, p_path)` | owner, admin | Troca a foto do grupo; nulo remove. O caminho precisa ser da pasta do próprio grupo (10.2). | `ERR_GROUP_NOT_FOUND`, `ERR_NOT_GROUP_ADMIN`, `ERR_INVALID_INPUT` |
 | `set_group_role(p_group, p_user, p_role)` | owner | `admin` ou `member` muda o papel; `owner` passa a posse e quem chamou vira admin. O alvo precisa ser membro ativo. | `ERR_GROUP_NOT_FOUND`, `ERR_NOT_GROUP_OWNER`, `ERR_INVALID_ROLE`, `ERR_INVALID_USER` |
 | `get_group_invite_link(p_group)` → `text` | owner, admin | Código do link do grupo, criado na primeira chamada. | `ERR_GROUP_NOT_FOUND`, `ERR_NOT_GROUP_ADMIN` |
 | `reset_group_invite_link(p_group)` → `text` | owner, admin | Troca o código; links já enviados deixam de valer. | os mesmos |
-| `get_group_invite(p_code)` → linha | `anon` e `authenticated` | Nome do grupo, nome e foto do owner, quantos membros ativos e `is_member`. Não lista os membros. | `ERR_GROUP_INVITE_NOT_FOUND` |
+| `get_group_invite(p_code)` → linha | `anon` e `authenticated` | Nome e foto do grupo (`group_photo_path`), nome e foto do owner, quantos membros ativos e `is_member`. Não lista os membros. | `ERR_GROUP_INVITE_NOT_FOUND` |
 | `join_group(p_code)` → `uuid` | `authenticated` | Entra como membro ativo (ou aceita o convite pendente). Devolve o id do grupo. | `ERR_GROUP_INVITE_NOT_FOUND`, `ERR_GROUP_FULL` |
 
 #### 7.1.3 Leitura de grupos
@@ -334,6 +335,7 @@ Prioridade normal. Só o convite (`event_invite`) tem botões: **Vou**, **Talvez
 | `friendships` | as linhas em que sou uma das duas pessoas | só pelas funções |
 | `groups` | membros ativos e convidados | só pelas funções |
 | `group_members` | a própria linha; todas as linhas do grupo para membros ativos | só pelas funções |
+| `storage.objects`, bucket `fotos` (migration 019) | leitura pela URL pública, com nome sorteado (o convite mostra a foto sem login); listar, só a própria pasta | gravar e apagar: em `pessoas/<id>/`, só a própria pessoa; em `grupos/<id>/`, owner e admin. Só JPEG, até 1 MB |
 | `friend_codes`, `group_invite_codes` | ninguém pelo cliente | só pelas funções |
 | `events` | organizador e participantes | só pelas funções |
 | `event_participants` | participantes do mesmo evento | só pelas funções |
@@ -366,7 +368,8 @@ Em duas etapas, pela Edge Function `delete-account`:
    - descarta os pushes na fila para ela e sobre ela;
    - apaga os tokens de push e as conexões externas;
    - troca o nome por "Participante removido", apaga a foto e grava `deleted_at`.
-2. Se der certo, chama `auth.admin.deleteUser(uid)` com a chave `service_role`.
+2. Apaga do Storage a foto da pessoa e a dos grupos que foram apagados junto.
+3. Se der certo, chama `auth.admin.deleteUser(uid)` com a chave `service_role`.
 
 O histórico de status e as participações passadas são mantidos, ligados ao perfil anonimizado. Como o JWT continua válido até expirar, as funções do app recusam conta com `deleted_at` (`ERR_ACCOUNT_DELETED`).
 
@@ -390,18 +393,18 @@ O histórico de status e as participações passadas são mantidos, ligados ao p
 | # | Tela | Conteúdo e ações principais |
 |---|---|---|
 | T1 | Boas-vindas / Login | "Entrar com Google" e "Entrar com e-mail" |
-| T2 | E-mail | Entrar, criar conta, esqueci a senha |
-| T3 | Completar perfil | Nome, foto (opcional) e fuso (detectado). Aparece só se faltar nome. |
+| T2 | E-mail | Entrar, criar conta, esqueci a senha. "Nova senha" (`nova-senha`): pelo link do e-mail ou pelo Perfil, que pede a senha atual. Trocar a senha desconecta os outros aparelhos. |
+| T3 | Completar perfil | Nome, foto (opcional) e fuso (detectado). Aparece só se faltar nome. (Ainda sem tela própria: nome e foto ficam no Perfil.) |
 | T4 | Início | Convites pendentes (eventos, grupos e pedidos de amizade), próximos eventos (com o próprio RSVP e status), eventos passados recentes e o botão "Criar evento". Deslizar o cartão para a direita edita (organizador, antes do início); para a esquerda, exclui da lista: antes do início, o organizador cancela o evento e o convidado responde "Não vou"; depois, só esconde. O toque longo mostra as mesmas opções. |
 | T5 | Criar / editar evento | Título, data e hora, ponto de encontro (nome e link do mapa, ou um pino), antecedência do alerta, prazo para responder, duração estimada (padrão 6 h), encerramento (automático pela duração, padrão, ou manual com limite de 24 h) e política de timeout (padrão: só sinalizar). Durante o pedal, só a duração e o modo de encerramento podem mudar. |
 | T6 | Convidar | Escolher um grupo e/ou amigos (com busca), mais o link, o botão de compartilhar (WhatsApp em destaque) e copiar link. Aparece depois de criar o evento e no painel para o organizador, até o início. |
 | T7 | Convite recebido | Dados do evento e os botões Confirmado, Talvez e Recusado. |
 | T8 | Painel do evento | Cabeçalho (título, horário, contagem regressiva, local com botões de Google Maps e Waze), resumo, lista por status em tempo real (avatar, nome, status, há quanto tempo) e seções "Talvez" e "Fora da contagem". Sino no cabeçalho para silenciar os avisos do grupo deste evento (9.1.2). Depois do prazo, botão "Saí atrasado" para quem ainda não está a caminho. Para o organizador, depois do início: "Estender" e "Encerrar evento". Encerrado: só leitura, com o horário de encerramento. |
 | T9 | Sheet de status | Os 4 status grandes e "Finalizei" (com campo de km opcional) quando permitido. |
-| T10 | Configurações | Perfil, contas vinculadas, notificações (teste de push, chave "Avisos do grupo"), dados de emergência (`emergencia/`: contatos, saúde, quem pode ver e quem abriu), excluir conta e sair. No painel (T8), a seção "Emergência" lista quem eu posso abrir agora e abre `emergencia/ver` depois de confirmar, com botões de ligar (SAMU 192, Bombeiros 193 e os contatos). |
+| T10 | Configurações | Perfil (foto da galeria ou da câmera, cortada em quadrado e reduzida para 512 px; nome; "X amigos · Y grupos", que abre a aba correspondente de Pessoas), trocar senha, contas vinculadas, notificações (teste de push, chave "Avisos do grupo"), dados de emergência (`emergencia/`: contatos, saúde, quem pode ver e quem abriu), excluir conta e sair. No painel (T8), a seção "Emergência" lista quem eu posso abrir agora e abre `emergencia/ver` depois de confirmar, com botões de ligar (SAMU 192, Bombeiros 193 e os contatos). |
 | T11 | Permissão de notificação | Explicação antes do pedido do sistema. |
 | T12 | Amigos | Abas "Amigos" e "Pedidos" (recebidos, com aceitar e recusar, e enviados, com cancelar). "Adicionar": sugestões de quem esteve comigo, buscar por e-mail e compartilhar meu link de amizade. |
-| T13 | Grupos | Lista dos meus grupos e convites. No grupo (`grupos/[id]`): membros com papéis, "Convidar amigos", link do grupo e "Trocar link" (owner e admin), renomear, sair, e ações de owner e admin conforme R-22. Tocar num membro abre uma folha de opções (tornar ou tirar admin, passar a posse, remover). Quem só foi convidado vê Entrar e Recusar. O push `group_invite` abre esta tela. |
+| T13 | Grupos | Lista dos meus grupos e convites. No grupo (`grupos/[id]`): membros com papéis, "Convidar amigos", link do grupo e "Trocar link" (owner e admin), renomear, foto do grupo (owner e admin), sair, e ações de owner e admin conforme R-22. Tocar num membro abre uma folha de opções (tornar ou tirar admin, passar a posse, remover). Quem só foi convidado vê Entrar e Recusar. O push `group_invite` abre esta tela. |
 | T14 | Link recebido | Link de amizade ("Adicionar {nome}") ou de grupo ("Entrar em {grupo}"), com a página web de fallback como no convite de evento. |
 
 Referência visual: o protótipo HTML do painel.

@@ -8,8 +8,9 @@ import { supabase } from '../../supabase';
 import { useSessao } from '../../sessao';
 import { guardarConvitePendente } from '../../convite';
 import { mensagemDeErro } from '../../formato';
+import { urlDaFoto } from '../../fotos';
 import { Aviso, Avatar, Botao, Cartao, Tela, Texto, Vazio } from '../../componentes/ui';
-import { esp, useCores } from '../../tema';
+import { esp, tamanho, useCores } from '../../tema';
 
 interface ConviteGrupo {
   group_name: string;
@@ -17,6 +18,7 @@ interface ConviteGrupo {
   owner_avatar_url: string | null;
   member_count: number;
   is_member: boolean;
+  group_photo_path: string | null;
 }
 
 export default function GrupoRecebido() {
@@ -73,6 +75,7 @@ export default function GrupoRecebido() {
 
           <Cartao>
             <View style={{ gap: esp[2] }}>
+              {grupo.group_photo_path ? <Avatar nome={grupo.group_name} url={urlDaFoto(grupo.group_photo_path)} lado={tamanho.foto} /> : null}
               <Texto estilo="titulo">{grupo.group_name}</Texto>
               <Texto suave>{grupo.member_count === 1 ? '1 pessoa' : `${grupo.member_count} pessoas`}</Texto>
             </View>

@@ -161,21 +161,21 @@ export function iniciais(nome: string): string {
   return (a + b).toUpperCase();
 }
 
-export function Avatar({ nome, url, pequeno }: { nome: string; url?: string | null; pequeno?: boolean }) {
+export function Avatar({ nome, url, pequeno, lado = pequeno ? 28 : tamanho.avatar }: {
+  nome: string; url?: string | null; pequeno?: boolean; lado?: number;
+}) {
   const c = useCores();
-  const lado = pequeno ? 28 : tamanho.avatar;
-  if (url) {
-    return <Image source={{ uri: url }} accessibilityIgnoresInvertColors
-      style={{ width: lado, height: lado, borderRadius: lado / 2, backgroundColor: c.superficieFunda }} />;
-  }
   return (
     <View style={{
       width: lado, height: lado, borderRadius: lado / 2, backgroundColor: c.superficieFunda,
       alignItems: 'center', justifyContent: 'center',
     }}>
-      <Text allowFontScaling={false} style={{ fontFamily: fonte.semi, fontSize: pequeno ? 12 : 15, color: c.texto }}>
+      <Text allowFontScaling={false} style={{ fontFamily: fonte.semi, fontSize: pequeno ? 12 : Math.round(lado * 0.375), color: c.texto }}>
         {iniciais(nome)}
       </Text>
+      {/* Por cima: se a foto não carregar (sem internet), ficam as iniciais */}
+      {url ? <Image source={{ uri: url }} accessibilityIgnoresInvertColors
+        style={{ position: 'absolute', width: lado, height: lado, borderRadius: lado / 2 }} /> : null}
     </View>
   );
 }

@@ -3,7 +3,7 @@
     "name": "Ponto",
     "slug": "ponto",
     "scheme": "ponto",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -55,6 +55,21 @@
           "locationAlwaysAndWhenInUsePermission": "Com a chegada automática ligada, o Ponto percebe quando você chega ao ponto de encontro ou volta para casa, mesmo com o app fechado. Sua localização fica só no celular.",
           "isAndroidBackgroundLocationEnabled": true,
           "isAndroidForegroundServiceEnabled": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "O Ponto usa a foto que você escolher no seu perfil ou no grupo.",
+          "cameraPermission": "O Ponto usa a câmera para tirar a foto do seu perfil ou do grupo.",
+          "microphonePermission": false,
+          "colors": {
+            "cropToolbarColor": "#f6f6f3",
+            "cropToolbarIconColor": "#c63a2e",
+            "cropToolbarActionTextColor": "#c63a2e",
+            "cropBackButtonIconColor": "#c63a2e",
+            "cropBackgroundColor": "#121314"
+          }
         }
       ]
     ],

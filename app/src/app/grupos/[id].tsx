@@ -1,7 +1,7 @@
 // T13 · Detalhe do grupo: membros e papéis, convites, link, renomear, sair.
 // Ações conforme o papel (SPEC R-22):
 //   dono   tudo de admin + tornar/tirar admin, passar a posse, remover admin, apagar;
-//   admin  convidar amigos, link do grupo, renomear, remover membros comuns e convites;
+//   admin  convidar amigos, link do grupo, renomear, trocar a foto, remover membros comuns e convites;
 //   membro só vê os membros e pode sair.
 // Convidado (ainda não entrou) vê só o convite, com Entrar e Recusar.
 import { useCallback, useState } from 'react';
@@ -12,10 +12,12 @@ import { supabase } from '../../supabase';
 import { useMeuId } from '../../sessao';
 import { compartilharGrupo } from '../../convite';
 import { mensagemDeErro } from '../../formato';
+import { apagarFoto, urlDaFoto } from '../../fotos';
+import { FotoEditavel } from '../../componentes/foto';
 import {
-  Aviso, Botao, Campo, Chip, ItemLista, Lista, Opcoes, Secao, Tela, Texto, Vazio, type Opcao,
+  Aviso, Avatar, Botao, Campo, Chip, ItemLista, Lista, Opcoes, Secao, Tela, Texto, Vazio, type Opcao,
 } from '../../componentes/ui';
-import { esp, useCores } from '../../tema';
+import { esp, tamanho, useCores } from '../../tema';
 
 type Papel = 'owner' | 'admin' | 'member';
 interface Membro {
@@ -24,7 +26,7 @@ interface Membro {
   status: 'invited' | 'active';
   profiles: { display_name: string; avatar_url: string | null } | null;
 }
-interface Grupo { id: string; name: string; group_members: Membro[] }
+interface Grupo { id: string; name: string; photo_path: string | null; group_members: Membro[] }
 interface Amigo { user_id: string; display_name: string; avatar_url: string | null; state: string }
 
 const ORDEM: Record<Papel, number> = { owner: 0, admin: 1, member: 2 };
@@ -47,7 +49,7 @@ export default function DetalheGrupo() {
     setCarregando(true);
     const [g, a] = await Promise.all([
       supabase.from('groups')
-        .select('id, name, group_members(user_id, role, status, profiles!group_members_user_id_fkey(display_name, avatar_url))')
+        .select('id, name, photo_path, group_members(user_id, role, status, profiles!group_members_user_id_fkey(display_name, avatar_url))')
         .eq('id', id).maybeSingle(),
       supabase.rpc('list_friends'),
     ]);
@@ -166,8 +168,16 @@ export default function DetalheGrupo() {
     });
   }
 
+  /** O grupo vai sumir: tira a foto antes, enquanto ainda há permissão. */
+  async function tirarFoto() {
+    if (!g.photo_path) return;
+    const { error } = await supabase.rpc('set_group_photo', { p_group: g.id, p_path: null });
+    if (!error) await apagarFoto(g.photo_path);
+  }
+
   async function sair() {
     setAviso(''); setErro('');
+    if (g.group_members.filter((m) => m.status === 'active').length === 1) await tirarFoto();
     const { data, error } = await supabase.rpc('leave_group', { p_group: g.id });
     if (error) return setErro(mensagemDeErro(error));
     Alert.alert(data === 'handed_over' ? 'Você saiu do grupo' : data === 'deleted' ? 'Grupo apagado' : 'Você saiu do grupo',
@@ -178,6 +188,7 @@ export default function DetalheGrupo() {
 
   function apagar() {
     confirmar(`Apagar ${g.name}?`, 'O grupo some para todos. Os eventos já criados continuam.', 'Apagar', async () => {
+      await tirarFoto();
       if (await rodar(() => supabase.rpc('delete_group', { p_group: g.id }))) router.back();
     });
   }
@@ -189,6 +200,19 @@ export default function DetalheGrupo() {
       <Stack.Screen options={{ title: g.name }} />
       {erro ? <Aviso texto={erro} erro /> : null}
       {aviso ? <Aviso texto={aviso} /> : null}
+
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: esp[3] }}>
+        {gerencio ? (
+          <FotoEditavel nome={g.name} url={urlDaFoto(g.photo_path)} caminho={g.photo_path} pasta={`grupos/${g.id}`} rotulo="Foto do grupo"
+            salvar={async (caminho) => {
+              const { error } = await supabase.rpc('set_group_photo', { p_group: g.id, p_path: caminho });
+              if (!error) await carregar();
+              return { error };
+            }}
+            onMsg={(m) => { setErro(m?.erro ? m.texto : ''); setAviso(m && !m.erro ? m.texto : ''); }} />
+        ) : <Avatar nome={g.name} url={urlDaFoto(g.photo_path)} lado={tamanho.foto} />}
+        <Texto estilo="titulo" style={{ flex: 1 }}>{g.name}</Texto>
+      </View>
 
       <Secao>{`Membros · ${ativos.length}`}</Secao>
       <Lista>
