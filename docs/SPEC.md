@@ -30,7 +30,7 @@ App mobile (iOS e Android) que mostra, em tempo real, em que etapa cada particip
 - Exclusão de conta (LGPD).
 
 ### 2.2 Fora do MVP
-Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). Geofence, ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS. QR code de emergência (P15). Lista do que levar e itens obrigatórios (P16).
+Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS. QR code de emergência (P15). Lista do que levar e itens obrigatórios (P16).
 
 > As tabelas `external_connections` e `external_connection_tokens` (Strava) já existem no schema, mas não aparecem na interface no MVP.
 
@@ -322,6 +322,8 @@ Prioridade normal. Só o convite (`event_invite`) tem botões: **Vou**, **Talvez
 
 ### 10.1 Login
 - Supabase Auth com Google (nativo no Android e no iOS) e e-mail/senha com confirmação de e-mail e recuperação de senha.
+- **Feito (dez/2026):** e-mail e senha, confirmação e "Esqueci a senha". Falta o Google.
+- **Links do e-mail:** voltam para o app em `ponto://entrar` (o **Site URL** em Authentication → URL Configuration). O app usa PKCE: o link traz um código que só loga no celular em que foi pedido, nunca a sessão pronta. Em outro aparelho, a confirmação vale e a pessoa entra com a senha; a recuperação precisa ser pedida de novo. A recuperação volta com `?recuperar=1` e abre `nova-senha`, que só abre por esse caminho.
 - Vínculo manual de identidades em Configurações ("Conectar Google" e "Definir senha").
 - **Vínculo automático** só para e-mails verificados nas duas identidades. Esse é o comportamento padrão do Supabase; confirme que a confirmação de e-mail está obrigatória.
 
@@ -410,7 +412,7 @@ Referência visual: o protótipo HTML do painel.
 |---|---|
 | Pontualidade | Push de prontidão recebido até 90 s depois de `alert_at` em 95% dos casos (medido pelos recibos e por log). |
 | Tempo real | Mudança de status aparece no painel dos outros em até 2 s com rede boa. |
-| Offline | O toque na sheet de status sem rede entra numa fila e é reenviado ao reconectar, com indicação "enviando…". |
+| Offline | **Feito (dez/2026), em `src/fila.ts`.** Todo status (toque no painel, botão da notificação, "Saí atrasado", chegada e fim automáticos) é gravado no celular antes de ser enviado. Sem rede, o painel avisa que está guardado. Novas tentativas: ao abrir e ao voltar para o app, a cada 20 s com ele aberto, e com ele fechado quando chega um push ou uma cerca é cruzada. Por evento vale o último toque; "Finalizei" mantém o passo anterior (R-ST3). Se o servidor recusar depois (evento encerrado), a pessoa recebe um aviso. O horário gravado é o da chegada ao servidor. O app abre logado sem rede e mostra até 3 eventos guardados (início em até 48 h). RSVP e votos ainda exigem rede. |
 | Idioma | pt-BR no MVP, com textos em arquivo de tradução para permitir outros idiomas depois. Os códigos `ERR_*` são traduzidos no app. |
 | Acessibilidade | Status nunca indicado só por cor (sempre ícone + texto), alvos de toque ≥ 44 pt e suporte a fonte grande. |
 | Observabilidade | Logs estruturados na Edge Function (job, evento, quantos destinatários, erros) e Sentry no app. |
@@ -512,7 +514,7 @@ Referência visual: o protótipo HTML do painel.
   - A distância do GPX pode sugerir o km do "Finalizei".
 - **P19 — Chegada e fim automáticos pela localização (geofence). Feito na migration 015 (dez/2026).** Implementação: `set_readiness(p_event, p_status, p_distance_km, p_auto)` agora devolve `boolean` (true se mudou). Com `p_auto`, aceita só `arrived` (a partir de pending, preparing, on_the_way ou no_response) e `finished` (a partir de on_the_way ou arrived), sem km; fora disso não faz nada e devolve false, sem passar por cima do que a pessoa marcou. A origem fica `geofence` no participante e no histórico, e o painel mostra "· automático". O aviso do grupo (9.1.2) também sai na chegada automática. No app: chave "Chegada e fim automáticos" no Perfil, que vale para este celular; pino no Novo evento (link do mapa ou "Usar minha localização"; a escolha no mapa fica para depois, porque exige a chave do Google Maps SDK); cercas em `src/chegadaAutomatica.ts`, ligadas a partir de 24 h antes do início; conferência ao abrir o app no `_layout`; e uma notificação local quando o app marca sozinho. Como o Android avisa o estado atual ao registrar uma cerca, só conta como "saída" quem estava dentro. Ideia: o celular percebe sozinho que a pessoa chegou ao ponto de encontro e marca "No ponto"; depois, quando ela volta ao lugar de onde saiu, marca "Finalizei". Os botões e as regras de hoje continuam (R-ST2, R-ST3, R-13); isso só automatiza.
   - **Como funciona (só no celular).** O app não acompanha a pessoa nem manda o GPS para o servidor. Ele registra no sistema do celular até 2 cercas virtuais (geofences) e só fala com o servidor quando uma cerca é cruzada, por exemplo `set_readiness('arrived', source = 'geofence')`. O Android vigia as cercas por conta própria, com gasto baixo de bateria.
-    - **Cerca do ponto de encontro:** só existe se o evento tiver um **pino**, que é **opcional**. As colunas `latitude` e `longitude` já existem e aceitam nulo. Se o evento tiver só o texto, a chegada continua manual, como hoje, e a cerca de saída e a conferência ao abrir o app seguem funcionando para o "Finalizei". O pino pode ser marcado de três jeitos no Novo evento: botão "Usar minha localização" (o organizador já está no lugar), escolher no mapa, ou colar um link do Google Maps (o app tira as coordenadas do link). Se o evento tiver pino, os botões Google Maps e Waze do painel usam as coordenadas, o que já acontece hoje. O raio é de ~150 m. Fica ativa do alerta até o fim do evento. Entrar nela, com status `preparing` ou `on_the_way`, vira `arrived`.
+    - **Cerca do ponto de encontro:** só existe se o evento tiver um **pino**, que é **opcional**. As colunas `latitude` e `longitude` já existem e aceitam nulo. Se o evento tiver só o texto, a chegada continua manual, como hoje, e a cerca de saída e a conferência ao abrir o app seguem funcionando para o "Finalizei". O pino pode ser marcado de três jeitos no Novo evento: botão "Usar minha localização" (o organizador já está no lugar), escolher no mapa, ou colar um link do Google Maps (o app tira as coordenadas do link). Se o evento tiver pino, os botões Google Maps e Waze do painel usam as coordenadas, o que já acontece hoje. O raio é de ~200 m. Fica ativa do alerta até o fim do evento. Entrar nela, com status `preparing` ou `on_the_way`, vira `arrived`.
     - **Cerca da saída:** ao tocar em "A caminho", o app guarda a posição atual, só no celular, com raio de ~200 m. Para valer, a pessoa precisa primeiro **sair** da cerca e ficar fora dela por um tempo mínimo (sugestão: 30 min, ou depois do início do evento). Só então **entrar** de novo nela vira `finished`, sem km (ou com o km do GPX, P18), e a pessoa recebe uma notificação local, "Finalizou? Toque para corrigir ou informar o km". As cercas são apagadas ao finalizar, ao marcar "Não vou" ou quando o evento encerra.
     - **Caso comum no pedal:** a saída e a chegada são o próprio ponto de encontro. A regra "sair, ficar fora e voltar" cobre isso: a cerca do encontro, depois de cruzada para fora com o pedal em andamento, também vale como cerca de fim.
   - **Opt-in por pessoa**, no perfil ou no evento ("Marcar chegada e fim automaticamente"). O organizador não pode obrigar.
@@ -521,13 +523,26 @@ Referência visual: o protótipo HTML do painel.
     - **Google Play:** o app que usa localização em segundo plano passa por uma revisão própria (formulário de declaração e vídeo mostrando o recurso). Isso atrasa a publicação.
     - **App fechado à força:** no Android, se a pessoa tirar o app da lista de recentes, ou se o fabricante (Xiaomi, Samsung etc.) o matar, as cercas param de disparar até o app ser aberto de novo. No iOS o sistema reabre o app. Por isso o recurso tem de ser tratado como "ajuda", nunca como garantia.
     - O aviso da cerca pode atrasar alguns minutos (modo de economia do Android), o que basta para chegada e fim.
-    - Sem sinal de internet na hora, o celular guarda o evento e envia quando a conexão voltar (precisa da fila offline, já prevista no backlog).
+    - Sem sinal de internet na hora, o celular guarda o evento e envia quando a conexão voltar (fila offline, seção 13).
   - **Conferência ao abrir o app (cobre o app fechado à força).** Sempre que o app vai para a frente, ele vê se a pessoa tem um evento em andamento com o recurso ligado. Se tiver, pede **uma** posição atual (basta a permissão de primeiro plano) e compara com as cercas guardadas no celular:
     - **Dentro da cerca do encontro**, com status `preparing` ou `on_the_way` e dentro da janela do evento: marca `arrived` direto, porque o risco de erro é baixo.
     - **Dentro da cerca de saída:** o app não sabe se a pessoa chegou a sair (talvez a saída não tenha sido registrada porque o app estava morto). Então só finaliza direto se tiver registro de que ela saiu. Sem esse registro, mostra uma pergunta: "Parece que você voltou. Finalizar o pedal?", com o campo de km. Se o status for `arrived` (a pessoa esteve no encontro) e já tiver passado o tempo mínimo, a pergunta já vem com "Finalizar" em destaque.
     - **Fora das duas cercas:** não faz nada.
     - O que for gravado leva `source = 'geofence'` e segue as mesmas regras do servidor (R-ST2, R-ST3).
     - Opcional: uma tarefa periódica (`expo-background-task`) faz a mesma conferência de tempos em tempos com o app em segundo plano. O Android decide quando ela roda (intervalo mínimo de ~15 min e nenhuma garantia), então isso é só um reforço.
+  - **Ajustes depois do primeiro pedal de teste (13/12/2026).** O evento tinha um link do mapa colado, mas sem "Usar link", e foi salvo sem pino; e a chave estava desligada, escondida no Perfil. Mudou:
+    - o link colado vira pino sozinho; se ainda não foi lido, é lido ao salvar, e o app não salva perdendo o link em silêncio;
+    - **"Achar pelo nome"** procura o texto do ponto de encontro com a busca de endereços do Android (`geocodeAsync`, sem chave), na cidade da pessoa, e pede para confirmar o endereço. Um link que só traz o nome do lugar passa pelo mesmo caminho;
+    - o painel mostra se a marcação automática está ligada, o que ela faz naquele evento, e permite ligar ali mesmo;
+    - o raio da cerca do encontro passou de 150 m para 200 m (shoppings e parques);
+    - "A caminho" tocado na notificação com o app fechado espera gravar o lugar de saída.
+  - **Saída automática (migration 018, dez/2026).** Quem marcou "Me preparando" e se afastou sem tocar em "A caminho" é marcado sozinho.
+    - **Regra:** ao marcar "Me preparando", o celular guarda onde a pessoa está, com raio de **500 m** (maior que os outros, para não errar com o GPS ou uma ida à esquina). Sair desse raio vira `on_the_way`. O servidor só aceita essa marcação automática a partir de `preparing`, então o que a pessoa marcou na mão nunca é trocado.
+    - **Desfazer:** a pessoa recebe "Marcamos que você está a caminho", com o botão **"Ainda não saí"**, que volta para "Me preparando". Depois disso o app não tenta mais naquele evento (caso de quem passou no posto ou saiu do trabalho para casa). Sem ação da pessoa, o "A caminho" fica.
+    - **De onde saiu:** o lugar do preparo passa a valer como lugar de saída para o "Finalizei" automático. Um "A caminho" na mão substitui esse lugar pelo do toque.
+    - **Não vale** quando a pessoa se prepara a menos de 500 m do ponto de encontro.
+    - **Se a posição falhar no toque,** o app tenta de novo ao ser aberto, enquanto o status for "Me preparando".
+    - **Requisitos no celular:** a chave (agora "**Marcação automática**" no Perfil), a permissão "Permitir o tempo todo" e a "Precisão da localização" do Google ligada; sem ela o Android não avisa as cercas.
   - **Pendência: fim automático quando a saída não foi vista.** Hoje, se o app estava morto e não viu a pessoa sair, ao abrir em casa ele só **pergunta** "Finalizou?". Se a pessoa ignorar, não finaliza, e a pergunta não se repete naquele evento. Ideia em aberto: finalizar sozinho (só avisando) quando a pessoa esteve "No ponto". Antes de decidir, considerar quem **saiu atrasado** (R-18) e encontrou o grupo no caminho, sem passar pelo ponto:
     - Com o celular vendo as cercas, esse caso já funciona: "Saí atrasado" e "A caminho" gravam o lugar de saída; ao voltar depois de 30 min fora (e depois do início), a pessoa passa de `on_the_way` para `finished` sozinha.
     - Com o app morto, a pessoa fica em `on_the_way` sem nunca ter ficado `arrived`. A regra "esteve No ponto" não a cobriria, e ela continuaria só recebendo a pergunta. Alternativas: considerar também "saiu atrasado" ou "A caminho há mais de X horas", ou finalizar sozinho quando o evento encerrar e a pessoa estiver em `on_the_way` com a saída gravada.
@@ -560,7 +575,7 @@ Referência visual: o protótipo HTML do painel.
 - Recupera jobs e entregas travados.
 
 ### 15.3 App
-- Testes unitários (Jest): cálculo do resumo nas duas políticas, formatação por fuso e fila offline.
+- Testes unitários: fila offline feita (`npm test` em `app/`, com o `node --test`). Faltam o cálculo do resumo nas duas políticas e a formatação por fuso.
 - E2E (Maestro): login por e-mail → criar evento → abrir convite em outro usuário → confirmar → mudar status → ver no painel.
 
 ### 15.4 Prova de conceito em aparelho real (antes de tudo)

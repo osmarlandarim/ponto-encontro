@@ -57,8 +57,12 @@ Write-Host "== Versão $versao, build $VersionCode"
 $env:ANDROID_VERSION_CODE = "$VersionCode"
 
 # Pasta android gerada do zero (CNG: não editar à mão; é descartável)
+# O prebuild troca os scripts do package.json: guarda e devolve o original
+$pacote = [IO.File]::ReadAllBytes((Join-Path $app 'package.json'))
 npx expo prebuild --platform android --clean --no-install
-if ($LASTEXITCODE -ne 0) { throw 'prebuild falhou' }
+$prebuild = $LASTEXITCODE
+[IO.File]::WriteAllBytes((Join-Path $app 'package.json'), $pacote)
+if ($prebuild -ne 0) { throw 'prebuild falhou' }
 
 # Só arm64 (quase todos os celulares atuais): o APK cabe nos 50 MB do bucket
 $props = 'android\gradle.properties'
@@ -97,8 +101,8 @@ $longos = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' 
 if ($longos -ne 1) { throw 'Ligue os caminhos longos do Windows (LongPathsEnabled = 1). Veja o comentário no script.' }
 $ninja = 'C:\cx\ninja\ninja.exe'
 if (-not (Test-Path $ninja)) { throw "Falta o ninja 1.12+ em $ninja. Veja o comentário no script." }
-Add-Content 'android\build.gradle' -Encoding utf8 @'
-
+# Entra antes dos plugins da raiz: eles configuram o :app, e depois é tarde.
+$ajuste = @'
 // Adicionado por scripts/apk-local.ps1: limite de 260 caracteres do Windows
 subprojects { p ->
     def curto = { ->
@@ -108,7 +112,13 @@ subprojects { p ->
     p.plugins.withId('com.android.library', { curto() })
     p.plugins.withId('com.android.application', { curto() })
 }
+
 '@
+$gradle = Join-Path $app 'android\build.gradle'
+$texto = [IO.File]::ReadAllText($gradle)
+$marca = 'apply plugin: "expo-root-project"'
+if (-not $texto.Contains($marca)) { throw "android\build.gradle mudou: não achei '$marca'." }
+[IO.File]::WriteAllText($gradle, $texto.Replace($marca, $ajuste + $marca))
 
 Push-Location android
 try {
@@ -116,9 +126,10 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'gradle falhou' }
 } finally { Pop-Location }
 
-New-Item -ItemType Directory -Force dist | Out-Null
+# Pasta própria: o "eas update" apaga a dist
+New-Item -ItemType Directory -Force apk | Out-Null
 $nome = "ponto-$versao-$VersionCode.apk"
-$apk = Join-Path $appReal "dist\$nome"
+$apk = Join-Path $appReal "apk\$nome"
 Copy-Item 'android\app\build\outputs\apk\release\app-release.apk' $apk -Force
 $mb = [Math]::Round((Get-Item $apk).Length / 1MB, 1)
 Write-Host "== APK: $apk ($mb MB)"
@@ -127,7 +138,7 @@ if (-not $Publicar) { return }
 if ($SemChave) { throw 'Não publique um APK sem a chave da Expo.' }
 
 Set-Location $raiz   # a CLI do Supabase usa o projeto ligado
-npx supabase storage cp $apk "ss:///apk/$nome" --remote --content-type application/vnd.android.package-archive
+npx supabase storage cp $apk "ss:///apk/$nome" --remote --experimental --content-type application/vnd.android.package-archive
 if ($LASTEXITCODE -ne 0) { throw 'envio do APK falhou' }
 $link = "$url/storage/v1/object/public/apk/$nome"
 $n = $Notas -replace "'", "''"

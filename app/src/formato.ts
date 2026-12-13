@@ -91,6 +91,20 @@ const ERROS: Record<string, string> = {
   ERR_TOO_MANY_REQUESTS: 'Muitas tentativas. Espere um pouco.',
 };
 
+/** Erros de conta (login, senha, e-mail) em português. */
+export function erroDeConta(e: { message: string; code?: string }): string {
+  const t = `${e.code ?? ''} ${e.message}`;
+  if (/invalid.login|invalid_credentials/i.test(t)) return 'E-mail ou senha incorretos.';
+  if (/not.confirmed/i.test(t)) return 'Confirme seu e-mail pelo link que enviamos e tente de novo.';
+  if (/already.registered|already_exists/i.test(t)) return 'Já existe conta com esse e-mail. Toque em Entrar.';
+  if (/same_password|different from the old/i.test(t)) return 'Essa já é a sua senha atual. Escolha outra.';
+  if (/weak_password/i.test(t)) return 'Senha fraca. Use uma mais longa ou misture letras e números.';
+  if (/rate.limit|security purposes/i.test(t)) return 'Muitos e-mails enviados. Espere um pouco e tente de novo.';
+  if (/session.missing|session_not_found/i.test(t)) return 'O link venceu. Peça outro em "Esqueci a senha".';
+  if (/network|fetch/i.test(t)) return 'Sem conexão. Tente de novo.';
+  return e.message;
+}
+
 export function mensagemDeErro(e: unknown): string {
   const texto = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String(e.message) : String(e);
   const cod = texto.match(/ERR_[A-Z_]+/)?.[0];

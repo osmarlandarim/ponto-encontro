@@ -5,8 +5,11 @@ import * as SecureStore from 'expo-secure-store';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import { supabase } from './supabase';
-import { registrarSaida } from './chegadaAutomatica';
+import { enviarStatus } from './fila';
+import { mensagemDeErro } from './formato';
+import type { Prontidao } from './status';
+import { sessaoGuardada, supabase } from './supabase';
+import { ACAO_NAO_SAI, CATEGORIA_SAIDA, depoisDoStatus } from './chegadaAutomatica';
 
 export const CANAL = 'readiness';
 export const CATEGORIA = 'readiness';   // sem ":" nem "-" (exigência do expo-notifications)
@@ -85,6 +88,7 @@ export async function garantirCanalECategoria(): Promise<void> {
   const botoes = (lista: readonly { identifier: string; buttonTitle: string }[]) =>
     lista.map((a) => ({ identifier: a.identifier, buttonTitle: a.buttonTitle, options: { opensAppToForeground: false } }));
   await Notifications.setNotificationCategoryAsync(CATEGORIA, botoes(ACOES));
+  await Notifications.setNotificationCategoryAsync(CATEGORIA_SAIDA, botoes([{ identifier: ACAO_NAO_SAI, buttonTitle: 'Ainda não saí' }]));
   await Notifications.setNotificationCategoryAsync(CATEGORIA_CONVITE, botoes(ACOES_CONVITE));
 }
 
@@ -252,14 +256,15 @@ export async function lerRegistro(): Promise<Registro[]> {
 
 /**
  * Trata o toque num dos 3 botões: grava o status no banco sem abrir o app.
- * Se falhar (sem rede, sessão expirada), mostra um aviso que abre o app
- * (SPEC 9.2). Devolve true se tratou uma ação de prontidão.
+ * Sem rede, o status fica na fila (fila.ts). Se não der (status recusado,
+ * convite sem rede), mostra um aviso que abre o app (SPEC 9.2). Devolve true se tratou uma ação de prontidão.
  */
 export async function responderAcao(
   resposta: Notifications.NotificationResponse,
   origem: Origem,
 ): Promise<boolean> {
-  const acao = resposta.actionIdentifier;
+  // "Ainda não saí" desfaz a saída automática (P19)
+  const acao = resposta.actionIdentifier === ACAO_NAO_SAI ? 'preparing' : resposta.actionIdentifier;
   const convite = RSVP.has(acao);
   if (!STATUS.has(acao) && !convite) return false;
 
@@ -270,14 +275,29 @@ export async function responderAcao(
 
   try {
     if (!evento) throw new Error('push sem event_id');
-    const { data: sessao } = await supabase.auth.getSession();
-    if (!sessao.session) throw new Error('sem sessão');
-    const { error } = convite
-      ? await supabase.rpc('set_rsvp', { p_event: evento, p_rsvp: acao.replace('rsvp_', '') })
-      : await supabase.rpc('set_readiness', { p_event: evento, p_status: acao });
-    if (error) throw new Error(error.message);
-    if (acao === 'on_the_way') registrarSaida(evento, sessao.session.user.id).catch(() => undefined);
+    const sessao = await sessaoGuardada();
+    if (!sessao) throw new Error('sem sessão');
+    if (convite) {
+      const { error } = await supabase.rpc('set_rsvp', { p_event: evento, p_rsvp: acao.replace('rsvp_', '') });
+      if (error) throw new Error(error.message);
+    } else {
+      const r = await enviarStatus(evento, acao as Prontidao);
+      if (r.estado === 'recusado') throw new Error(mensagemDeErro(r.erro));
+      if (r.estado === 'guardado') {
+        resultado = 'guardado (sem rede)';
+        await Notifications.scheduleNotificationAsync({
+          content: {
+            title: 'Sem internet: status guardado',
+            body: 'Vai sozinho quando a conexão voltar. Para garantir, abra o app quando tiver sinal.',
+            data: { kind: 'readiness_retry', event_id: evento },
+          },
+          trigger: Platform.OS === 'android' ? { channelId: CANAL } : null,
+        });
+      }
+    }
     await Notifications.dismissNotificationAsync(resposta.notification.request.identifier);
+    // Espera: com o app fechado, o Android encerra tudo quando a tarefa termina
+    if (!convite) await depoisDoStatus(evento, sessao.user.id, acao).catch(() => undefined);
   } catch (e) {
     resultado = e instanceof Error ? e.message : String(e);
     await Notifications.scheduleNotificationAsync({

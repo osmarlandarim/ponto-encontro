@@ -36,26 +36,38 @@ export function coordenadasDoTexto(texto: string): Coordenadas | null {
 }
 
 /**
- * Coordenadas de um link ou de um texto compartilhado pelo app de mapas
- * ("Nome do lugar https://maps.app.goo.gl/..."). Link curto: segue o
- * redirecionamento e procura no endereço final.
+ * O lugar de um link (ou do texto compartilhado pelo app de mapas, "Nome
+ * https://maps.app.goo.gl/..."). Link curto: segue até o endereço final. Se
+ * ele só trouxer o nome do lugar, sem coordenadas, devolve o nome.
  */
-export async function coordenadasDoLink(texto: string): Promise<Coordenadas | null> {
+export async function lerLink(texto: string): Promise<{ pino?: Coordenadas; nome?: string }> {
   const direto = coordenadasDoTexto(texto);
-  if (direto) return direto;
+  if (direto) return { pino: direto };
   const url = texto.match(/https?:\/\/\S+/)?.[0];
-  if (!url) return null;
+  if (!url) return {};
   const doUrl = coordenadasDoTexto(url);
-  if (doUrl) return doUrl;
+  if (doUrl) return { pino: doUrl };
+  const antes = texto.slice(0, texto.indexOf(url)).trim();
   try {
     const r = await fetch(url, { method: 'GET' });
     const final = coordenadasDoTexto(r.url);
-    if (final) return final;
+    if (final) return { pino: final };
     const corpo = (await r.text()).slice(0, 200_000);
-    return coordenadasDoTexto(corpo.match(/!3d-?\d+\.\d+!4d-?\d+\.\d+/)?.[0] ?? '')
-      ?? coordenadasDoTexto(corpo.match(/@-?\d+\.\d+,-?\d+\.\d+/)?.[0] ?? '');
+    const pino = coordenadasDoTexto(corpo.match(/!3d-?\d+\.\d+!4d-?\d+\.\d+/)?.[0] ?? '');
+    return pino ? { pino } : { nome: nomeNoLink(r.url) ?? (antes || undefined) };
   } catch {
-    return null;
+    return { nome: nomeNoLink(url) ?? (antes || undefined) };
+  }
+}
+
+/** Nome ou endereço escrito no link: /maps/place/<nome>/... ou ?q=<nome>. */
+export function nomeNoLink(url: string): string | undefined {
+  const bruto = url.match(/\/maps\/(?:place|search)\/([^/?#@]+)/)?.[1] ?? url.match(/[?&](?:q|query)=([^&#]+)/)?.[1];
+  if (!bruto) return undefined;
+  try {
+    return decodeURIComponent(bruto.replace(/\+/g, ' ')).trim() || undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -68,8 +80,47 @@ export async function posicaoAtual(pedir = true): Promise<Coordenadas | null> {
     Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null),
     tempo,
   ]);
-  const p = pos ?? await Location.getLastKnownPositionAsync().catch(() => null);
+  // Uma posição velha marcaria o lugar errado
+  const p = pos ?? await Location.getLastKnownPositionAsync({ maxAge: 10 * 60_000 }).catch(() => null);
   return p ? valida(p.coords.latitude, p.coords.longitude) : null;
+}
+
+export interface Lugar extends Coordenadas { endereco: string; metros: number | null }
+
+/**
+ * Acha um lugar pelo nome ("Shopping Estação"), com a busca de endereços do
+ * Android. Procura na cidade da pessoa e fica com o mais perto dela. É um
+ * palpite: a tela mostra o endereço para a pessoa confirmar.
+ */
+export async function buscarLugar(nome: string): Promise<Lugar | null> {
+  if ((await Location.requestForegroundPermissionsAsync()).status !== 'granted') return null;   // a busca exige
+  // Basta saber a cidade: a última posição conhecida serve e não demora
+  const ultima = await Location.getLastKnownPositionAsync().catch(() => null);
+  const eu = ultima ? valida(ultima.coords.latitude, ultima.coords.longitude) : await posicaoAtual(false);
+  const procurar = async (texto: string) => {
+    const r = await Location.geocodeAsync(texto).catch(() => []);
+    return r.map((x) => valida(x.latitude, x.longitude)).filter((x): x is Coordenadas => !!x);
+  };
+  const enderecoDe = async (c: Coordenadas) =>
+    (await Location.reverseGeocodeAsync({ latitude: c.lat, longitude: c.lng }).catch(() => []))[0];
+
+  const aqui = eu ? await enderecoDe(eu) : undefined;
+  const cidade = aqui ? [aqui.city ?? aqui.subregion, aqui.region].filter(Boolean).join(', ') : '';
+  let achados = cidade ? await procurar(`${nome}, ${cidade}`) : [];
+  if (cidade && achados.length > 0) {
+    // Nome desconhecido: o Android devolve o centro da cidade. Não serve.
+    const centro = await procurar(cidade);
+    achados = achados.filter((a) => !centro.some((c) => distancia(a, c) < 100));
+  }
+  if (achados.length === 0) achados = await procurar(nome);
+  if (eu) achados.sort((a, b) => distancia(eu, a) - distancia(eu, b));
+  const melhor = achados[0];
+  if (!melhor) return null;
+  const metros = eu ? distancia(eu, melhor) : null;
+  if (metros !== null && metros > 300_000) return null;   // outro estado: quase sempre é engano
+  const e = await enderecoDe(melhor);
+  const rua = [e?.street ?? e?.name, e?.streetNumber].filter(Boolean).join(', ');
+  return { ...melhor, metros, endereco: [rua, e?.district, e?.city ?? e?.subregion].filter(Boolean).join(' · ') || textoCoordenadas(melhor) };
 }
 
 /** Distância em metros (haversine). */

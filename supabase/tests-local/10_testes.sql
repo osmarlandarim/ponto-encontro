@@ -485,6 +485,23 @@ select pg_temp.ok((select count(*)=1 from event_status_log where event_id=(selec
 select pg_temp.ok((select count(*)=1 from push_deliveries where event_id=(select v::uuid from ctx where k='e6') and kind='status_update'
                      and subject_status='arrived' and subject_user_id='00000000-0000-0000-0000-00000000000d'), 'chegada automática gera o aviso do grupo (na fila)');
 
+-- ===== Saída automática (018) =====
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select set_readiness((select v::uuid from ctx where k='e6'), 'cannot_go');
+select pg_temp.ok((select not set_readiness((select v::uuid from ctx where k='e6'), 'on_the_way', null, true)), 'saída automática não passa por cima de "Não vou"');
+select set_readiness((select v::uuid from ctx where k='e6'), 'arrived');
+select pg_temp.ok((select not set_readiness((select v::uuid from ctx where k='e6'), 'on_the_way', null, true)), 'saída automática não tira de "No ponto"');
+select set_readiness((select v::uuid from ctx where k='e6'), 'preparing');
+select pg_temp.ok((select set_readiness((select v::uuid from ctx where k='e6'), 'on_the_way', null, true)), 'saída automática: me preparando → a caminho');
+select pg_temp.ok((select readiness='on_the_way' and readiness_source='geofence' from event_participants
+                     where event_id=(select v::uuid from ctx where k='e6') and user_id=auth.uid()), 'saída com origem geofence');
+select pg_temp.ok((select not set_readiness((select v::uuid from ctx where k='e6'), 'on_the_way', null, true)), 'repetir a saída automática não muda nada');
+select set_readiness((select v::uuid from ctx where k='e6'), 'preparing');
+select pg_temp.ok((select readiness='preparing' and readiness_source='user' from event_participants
+                     where event_id=(select v::uuid from ctx where k='e6') and user_id=auth.uid()), '"Ainda não saí" volta para me preparando');
+reset role;
+
 -- ===== Versões do app (016) =====
 insert into app_releases (platform, version_code, version_name, url, required) values
   ('android', 5, '0.1.0', 'https://exemplo.com/5.apk', true),

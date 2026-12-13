@@ -1,12 +1,13 @@
-// Chegada e fim automáticos pela localização (SPEC P19, migration 015).
+// Saída, chegada e fim automáticos pela localização (SPEC P19, migrations 015 e 018).
 //
-// Tudo fica no celular: o Android vigia até 2 cercas por evento e só falamos
-// com o servidor quando uma é cruzada (set_readiness com p_auto).
-//   - "e": ponto de encontro (só se o evento tiver pino), raio 150 m;
-//   - "s": lugar de saída, gravado ao marcar "A caminho", raio 200 m.
-// Entrar numa cerca de que a pessoa SAIU há pelo menos 30 min, depois do
-// início, finaliza. Entrar no encontro, fora isso, marca "No ponto".
-// Ao abrir o app, a mesma regra roda com a posição atual (cobre o app morto).
+// Tudo fica no celular: o Android vigia as cercas e só falamos com o servidor
+// quando uma é cruzada (set_readiness com p_auto). Por evento:
+//   - "p": onde marcou "Me preparando". Sair dela marca "A caminho";
+//   - "e": ponto de encontro (só se tiver pino). Entrar marca "No ponto";
+//   - "s": de onde saiu ("A caminho" na mão, ou a "p" depois de cruzada).
+// Voltar a uma cerca de que SAIU há pelo menos 30 min, depois do início,
+// finaliza. Raios e regras em cercasRegras.ts. Ao abrir o app, a mesma regra
+// roda com a posição atual (cobre o app morto).
 //
 // Precisa ser carregado cedo (index.ts): a tarefa é definida no escopo do módulo.
 import { Platform } from 'react-native';
@@ -14,28 +15,21 @@ import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
+import { enviarPendentes, enviarStatus } from './fila';
+import { lerGuardados } from './guardados';
 import { supabase } from './supabase';
 import { armazenamentoSeguro } from './armazenamento';
-import { distancia, posicaoAtual, type Coordenadas } from './localizacao';
+import { cruzar, FORA_MINIMO, marcarPreparo, marcarSaida, RAIO, virarSaida, type Acao, type EstadoEvento, type Ponto, type Tipo } from './cercasRegras';
+import { distancia, posicaoAtual } from './localizacao';
 
 export const TAREFA_CERCAS = 'ponto-cercas';
 const CHAVE_LIGADO = 'chegada_auto';
 const CHAVE_ESTADO = 'cercas';
 const CANAL = 'readiness';
-const RAIO = { e: 150, s: 200 } as const;
-const FORA_MINIMO = 30 * 60_000;
+export const CATEGORIA_SAIDA = 'auto_saida';      // botão "Ainda não saí" (notificacoes.ts)
+export const ACAO_NAO_SAI = 'undo_departure';
 const ANTES_DO_INICIO = 24 * 3_600_000;   // cercas ligadas a partir de 24 h antes
 
-type Tipo = keyof typeof RAIO;
-interface Cerca extends Coordenadas { dentro: boolean; saiuEm?: number; criadaEm: number }
-interface EstadoEvento {
-  titulo: string;
-  inicio: number;
-  fim: number;
-  e?: Cerca;
-  s?: Cerca;
-  perguntou?: boolean;
-}
 type Estado = Record<string, EstadoEvento>;
 
 // ------------------------------------------------------------ ligado/desligado
@@ -83,40 +77,37 @@ async function gravarEstado(e: Estado): Promise<void> {
   else await armazenamentoSeguro.setItem(CHAVE_ESTADO, JSON.stringify(e));
 }
 
-type Acao = 'chegou' | 'finalizou' | null;
-
-/**
- * Regra de cruzamento, a mesma para o aviso do Android e para a posição lida
- * ao abrir o app. Só conta a saída de quem estava dentro: o Android avisa o
- * estado atual ao registrar a cerca, e isso não pode virar "saiu".
- */
-function cruzar(ev: EstadoEvento, tipo: Tipo, dentro: boolean, agora: number): Acao {
-  const c = ev[tipo];
-  if (!c) return null;
-  if (!dentro) {
-    if (c.dentro) { c.dentro = false; c.saiuEm = agora; }
-    return null;
-  }
-  if (c.dentro) return null;
-  c.dentro = true;
-  const voltou = c.saiuEm !== undefined && agora - c.saiuEm >= FORA_MINIMO && agora >= ev.inicio;
-  c.saiuEm = undefined;
-  if (voltou) return 'finalizou';
-  return tipo === 'e' ? 'chegou' : null;
+// Quem lê, muda e grava o estado passa por aqui, um por vez: a cerca, o toque
+// e a conferência ao abrir o app podem acontecer juntos.
+let vez: Promise<unknown> = Promise.resolve();
+function emOrdem<T>(fn: () => Promise<T>): Promise<T> {
+  const p = vez.then(fn);
+  vez = p.catch(() => undefined);
+  return p;
 }
 
 // ------------------------------------------------------------- servidor
+const STATUS = { saiu: 'on_the_way', chegou: 'arrived', finalizou: 'finished' } as const;
+const avisoSaida = (eventoId: string) => `saida-${eventoId}`;
+const tirarAvisoSaida = (eventoId: string) => Notifications.dismissNotificationAsync(avisoSaida(eventoId)).catch(() => undefined);
+
 async function aplicar(eventoId: string, ev: EstadoEvento, acao: Exclude<Acao, null>): Promise<boolean> {
-  const { data: s } = await supabase.auth.getSession();
-  if (!s.session) return false;
-  const { data, error } = await supabase.rpc('set_readiness', {
-    p_event: eventoId, p_status: acao === 'chegou' ? 'arrived' : 'finished', p_auto: true,
-  });
-  if (error || data !== true) return false;
+  const r = await enviarStatus(eventoId, STATUS[acao], { auto: true });
+  if (r.estado === 'recusado' || (r.estado === 'enviado' && !r.mudou)) return false;
+  const depois = r.estado === 'guardado' ? ' Sem internet agora: o grupo vê quando a conexão voltar.' : '';
+  if (acao !== 'saiu') await tirarAvisoSaida(eventoId);
+  const texto = {
+    saiu: { title: 'Marcamos que você está a caminho', body: `${ev.titulo}: você se afastou de onde estava se preparando. Se ainda não saiu, toque em "Ainda não saí".${depois}` },
+    chegou: { title: 'Você chegou', body: `${ev.titulo}: marcamos você no ponto.${depois}` },
+    finalizou: { title: `Finalizou ${ev.titulo}?`, body: `Marcamos "Finalizei" porque você voltou. Toque para informar o km ou corrigir.${depois}` },
+  }[acao];
   await Notifications.scheduleNotificationAsync({
-    content: acao === 'chegou'
-      ? { title: 'Você chegou', body: `${ev.titulo}: marcamos você no ponto.`, data: { kind: 'auto_status', event_id: eventoId } }
-      : { title: `Finalizou ${ev.titulo}?`, body: 'Marcamos "Finalizei" porque você voltou. Toque para informar o km ou corrigir.', data: { kind: 'auto_status', event_id: eventoId } },
+    identifier: acao === 'saiu' ? avisoSaida(eventoId) : undefined,
+    content: {
+      ...texto,
+      data: { kind: 'auto_status', event_id: eventoId },
+      categoryIdentifier: acao === 'saiu' ? CATEGORIA_SAIDA : undefined,
+    },
     trigger: Platform.OS === 'android' ? { channelId: CANAL } : null,
   }).catch(() => undefined);
   return true;
@@ -138,12 +129,19 @@ TaskManager.defineTask(TAREFA_CERCAS, async ({ data, error }) => {
   if (error || !data) return;
   const { eventType, region } = data as { eventType: Location.GeofencingEventType; region: Location.LocationRegion };
   const [eventoId, tipo] = (region.identifier ?? '').split('|');
-  if (!eventoId || (tipo !== 'e' && tipo !== 's')) return;
-  const estado = await lerEstado();
-  await tratar(estado, eventoId, tipo, eventType === Location.GeofencingEventType.Enter);
-  await gravarEstado(estado);
-  if (!estado[eventoId]) await registrarCercas(estado);
+  if (!eventoId || (tipo !== 'e' && tipo !== 's' && tipo !== 'p')) return;
+  await emOrdem(async () => {
+    const estado = await lerEstado();
+    const antes = cercasDe(estado);
+    await tratar(estado, eventoId, tipo, eventType === Location.GeofencingEventType.Enter);
+    await gravarEstado(estado);
+    if (cercasDe(estado) !== antes) await registrarCercas(estado);   // finalizou, ou a "p" virou "s"
+  });
+  await enviarPendentes();
 });
+
+const cercasDe = (estado: Estado) =>
+  Object.entries(estado).map(([id, ev]) => id + (['e', 's', 'p'] as const).filter((t) => ev[t]).join('')).join();
 
 async function pararCercas(): Promise<void> {
   if (await Location.hasStartedGeofencingAsync(TAREFA_CERCAS).catch(() => false)) {
@@ -154,7 +152,7 @@ async function pararCercas(): Promise<void> {
 async function registrarCercas(estado: Estado): Promise<void> {
   const regioes: Location.LocationRegion[] = [];
   for (const [id, ev] of Object.entries(estado)) {
-    for (const tipo of ['e', 's'] as const) {
+    for (const tipo of ['e', 's', 'p'] as const) {
       const c = ev[tipo];
       if (c) regioes.push({ identifier: `${id}|${tipo}`, latitude: c.lat, longitude: c.lng, radius: RAIO[tipo] });
     }
@@ -169,59 +167,96 @@ interface MeuEvento {
   events: { id: string; title: string; starts_at: string; ends_at: string; latitude: number | null; longitude: number | null };
 }
 
-async function meusEventos(eu: string): Promise<MeuEvento[]> {
+/** null: não deu para ler (sem rede). */
+async function meusEventos(eu: string): Promise<MeuEvento[] | null> {
   const agora = Date.now();
-  const { data } = await supabase.from('event_participants')
+  const { data, error } = await supabase.from('event_participants')
     .select('readiness, events!inner(id, title, starts_at, ends_at, latitude, longitude)')
     .eq('user_id', eu).eq('rsvp', 'confirmed')
     .eq('events.status', 'scheduled')
     .gt('events.ends_at', new Date(agora).toISOString())
     .lt('events.starts_at', new Date(agora + ANTES_DO_INICIO).toISOString());
-  return (data ?? []) as unknown as MeuEvento[];
+  return error ? null : (data ?? []) as unknown as MeuEvento[];
 }
 
 /**
  * Acerta as cercas com os eventos de agora: entra quem tem pino (ou já
- * registrou a saída), sai quem encerrou, finalizou ou desistiu.
+ * registrou a saída ou o preparo), sai quem encerrou, finalizou ou desistiu.
  */
 export async function sincronizarCercas(eu: string): Promise<MeuEvento[]> {
   if (!(await chegadaAutoLigada())) return [];
   const eventos = await meusEventos(eu);
-  const antes = await lerEstado();
-  const agora = Date.now();
-  const estado: Estado = {};
-  for (const { readiness, events: e } of eventos) {
-    if (readiness === 'finished' || readiness === 'cannot_go') continue;
-    const ev: EstadoEvento = { ...antes[e.id], titulo: e.title, inicio: Date.parse(e.starts_at), fim: Date.parse(e.ends_at) };
-    if (e.latitude != null && e.longitude != null) {
-      const mudou = !ev.e || ev.e.lat !== e.latitude || ev.e.lng !== e.longitude;
-      if (mudou) ev.e = { lat: e.latitude, lng: e.longitude, dentro: false, criadaEm: agora };
-    } else delete ev.e;
-    if (ev.e || ev.s) estado[e.id] = ev;
-  }
-  await gravarEstado(estado);
-  await registrarCercas(estado);
+  if (!eventos) return [];   // sem rede: mantém as cercas como estão
+  await emOrdem(async () => {
+    const antes = await lerEstado();
+    const agora = Date.now();
+    const estado: Estado = {};
+    for (const { readiness, events: e } of eventos) {
+      if (readiness !== 'on_the_way') await tirarAvisoSaida(e.id);
+      if (readiness === 'finished' || readiness === 'cannot_go') continue;
+      const ev: EstadoEvento = { ...antes[e.id], titulo: e.title, inicio: Date.parse(e.starts_at), fim: Date.parse(e.ends_at) };
+      if (e.latitude != null && e.longitude != null) {
+        const mudou = !ev.e || ev.e.lat !== e.latitude || ev.e.lng !== e.longitude;
+        if (mudou) ev.e = { lat: e.latitude, lng: e.longitude, dentro: false, criadaEm: agora };
+      } else delete ev.e;
+      // Já marcou "A caminho" ou "No ponto" sem a cerca avisar: ainda serve de saída
+      if (readiness === 'on_the_way' || readiness === 'arrived') virarSaida(ev);
+      // Preparando sem "p" também fica: conferirAoAbrir tenta de novo
+      if (ev.e || ev.s || ev.p || ev.semSaidaAuto || readiness === 'preparing') estado[e.id] = ev;
+    }
+    await gravarEstado(estado);
+    await registrarCercas(estado);
+  });
   return eventos;
+}
+
+/**
+ * Muda as cercas de um evento, criando o registro dele se ainda não existir.
+ * Grava primeiro com o que está no celular: a rede pode demorar ou nem
+ * responder, e a pessoa já pode estar saindo.
+ */
+async function mudarEvento(eventoId: string, eu: string, mudar: (ev: EstadoEvento) => void): Promise<void> {
+  const dados = (await lerGuardados(eu)).find((e) => e.id === eventoId)
+    ?? (await supabase.from('events').select('title, starts_at, ends_at, latitude, longitude').eq('id', eventoId).maybeSingle()).data;
+  await emOrdem(async () => {
+    const estado = await lerEstado();
+    const ev = estado[eventoId]
+      ?? (dados && { titulo: dados.title, inicio: Date.parse(dados.starts_at), fim: Date.parse(dados.ends_at) } as EstadoEvento);
+    if (!ev) return;
+    if (!ev.e && dados?.latitude != null && dados.longitude != null) {
+      ev.e = { lat: dados.latitude, lng: dados.longitude, dentro: false, criadaEm: Date.now() };
+    }
+    mudar(ev);
+    estado[eventoId] = ev;
+    await gravarEstado(estado);
+    await registrarCercas(estado);
+  });
+  await sincronizarCercas(eu);
 }
 
 /** "A caminho": grava onde a pessoa está como lugar de saída. */
 export async function registrarSaida(eventoId: string, eu: string): Promise<void> {
   if (!(await chegadaAutoLigada())) return;
+  await tirarAvisoSaida(eventoId);
   const pos = await posicaoAtual(false);
-  if (!pos) return;
-  await sincronizarCercas(eu);
-  const estado = await lerEstado();
-  let ev = estado[eventoId];
-  if (!ev) {
-    const { data } = await supabase.from('events').select('title, starts_at, ends_at').eq('id', eventoId).maybeSingle();
-    if (!data) return;
-    ev = { titulo: data.title, inicio: Date.parse(data.starts_at), fim: Date.parse(data.ends_at) };
-    estado[eventoId] = ev;
-  }
-  if (ev.s) return;   // já tinha a saída: vale a primeira
-  ev.s = { ...pos, dentro: true, criadaEm: Date.now() };
-  await gravarEstado(estado);
-  await registrarCercas(estado);
+  await mudarEvento(eventoId, eu, (ev) => marcarSaida(ev, pos, Date.now()));
+}
+
+/** "Me preparando": vigia daqui, para marcar "A caminho" se a pessoa esquecer. */
+export async function registrarPreparo(eventoId: string, eu: string): Promise<void> {
+  if (!(await chegadaAutoLigada())) return;
+  await tirarAvisoSaida(eventoId);
+  const pos = await posicaoAtual(false);
+  await mudarEvento(eventoId, eu, (ev) => marcarPreparo(ev, pos, pertoDoEncontro(ev, pos), Date.now()));
+}
+
+const pertoDoEncontro = (ev: EstadoEvento, pos: Ponto | null) => !!pos && !!ev.e && distancia(pos, ev.e) <= RAIO.p;
+
+/** Depois de a pessoa marcar um status (na tela ou na notificação). */
+export async function depoisDoStatus(eventoId: string, eu: string, status: string): Promise<void> {
+  if (status === 'on_the_way') await registrarSaida(eventoId, eu);
+  else if (status === 'preparing') await registrarPreparo(eventoId, eu);
+  else await sincronizarCercas(eu);
 }
 
 // ------------------------------------------------------------- ao abrir o app
@@ -235,31 +270,36 @@ export interface Pergunta { eventoId: string; titulo: string }
 export async function conferirAoAbrir(eu: string): Promise<Pergunta[]> {
   if (!(await chegadaAutoLigada())) return [];
   const eventos = await sincronizarCercas(eu);
-  const estado = await lerEstado();
-  const agora = Date.now();
-  const ativos = Object.entries(estado).filter(([, ev]) => agora >= ev.inicio - 3 * 3_600_000 && agora < ev.fim);
-  if (ativos.length === 0) return [];
-  const pos = await posicaoAtual(false);
+  const ativos = (estado: Estado) => Object.entries(estado)
+    .filter(([, ev]) => Date.now() >= ev.inicio - 4 * 3_600_000 && Date.now() < ev.fim);
+  if (ativos(await lerEstado()).length === 0) return [];
+  const pos = await posicaoAtual(false);   // até 15 s: fora da fila, para não segurar o toque da pessoa
   if (!pos) return [];
 
-  const perguntas: Pergunta[] = [];
-  for (const [id, ev] of ativos) {
-    for (const tipo of ['e', 's'] as const) {
-      const c = ev[tipo];
-      if (c) await tratar(estado, id, tipo, distancia(pos, c) <= RAIO[tipo]);
+  return emOrdem(async () => {
+    const perguntas: Pergunta[] = [];
+    const estado = await lerEstado();
+    const agora = Date.now();
+    for (const [id, ev] of ativos(estado)) {
+      for (const tipo of ['p', 'e', 's'] as const) {
+        const c = ev[tipo];
+        if (c) await tratar(estado, id, tipo, distancia(pos, c) <= RAIO[tipo]);
+      }
+      const atual = estado[id];
+      const status = eventos.find((x) => x.events.id === id)?.readiness;
+      // O GPS falhou na hora do toque, ou marcou em outro aparelho: vigia daqui
+      if (status === 'preparing' && atual && !atual.s && !atual.p) marcarPreparo(atual, pos, pertoDoEncontro(atual, pos), agora);
+      if (!atual?.s || atual.perguntou) continue;
+      const naSaida = atual.s.dentro && atual.s.saiuEm === undefined;
+      const pedalou = status === 'arrived'
+        || (status === 'on_the_way' && agora - atual.s.criadaEm >= 2 * FORA_MINIMO);
+      if (naSaida && pedalou && agora >= atual.inicio + FORA_MINIMO) {
+        atual.perguntou = true;
+        perguntas.push({ eventoId: id, titulo: atual.titulo });
+      }
     }
-    const atual = estado[id];
-    if (!atual?.s || atual.perguntou) continue;
-    const status = eventos.find((x) => x.events.id === id)?.readiness;
-    const naSaida = atual.s.dentro && atual.s.saiuEm === undefined;
-    const pedalou = status === 'arrived'
-      || (status === 'on_the_way' && agora - atual.s.criadaEm >= 2 * FORA_MINIMO);
-    if (naSaida && pedalou && agora >= atual.inicio + FORA_MINIMO) {
-      atual.perguntou = true;
-      perguntas.push({ eventoId: id, titulo: atual.titulo });
-    }
-  }
-  await gravarEstado(estado);
-  await registrarCercas(estado);
-  return perguntas;
+    await gravarEstado(estado);
+    await registrarCercas(estado);
+    return perguntas;
+  });
 }

@@ -11,7 +11,7 @@ import { lerEvento, prazoPara, type Evento } from '../eventos';
 import { Aviso, Botao, Campo, CampoToque, Cartao, Chip, Secao, Tela, Texto } from '../componentes/ui';
 import { FormVotacao, argumentosDaVotacao, novoRascunho, prazosPossiveis, type RascunhoVotacao } from '../componentes/formVotacao';
 import { esp } from '../tema';
-import { PinoEncontro } from '../componentes/pino';
+import { ERRO_LINK, PinoEncontro, SEM_RASCUNHO, resolverLink, type Rascunho } from '../componentes/pino';
 import type { Coordenadas } from '../localizacao';
 
 interface Amigo { user_id: string; display_name: string; avatar_url: string | null }
@@ -43,6 +43,7 @@ export default function NovoEvento() {
   const [quando, setQuando] = useState(horarioInicial);
   const [local, setLocal] = useState('');
   const [pino, setPino] = useState<Coordenadas | null>(null);
+  const [rascunho, setRascunho] = useState<Rascunho>(SEM_RASCUNHO);
   const [descricao, setDescricao] = useState('');
   const [antecedencia, setAntecedencia] = useState(30);
   const [duracao, setDuracao] = useState(6);
@@ -118,14 +119,29 @@ export default function NovoEvento() {
       if ('erro' in r) return setErro(r.erro);
       argsVotacoes.push(r.args);
     }
+    if (!pino && rascunho.achado) return setErro('Confirme o ponto de encontro: toque em "Usar este" ou "Não é".');
     setSalvando(true);
     try {
+      // Link colado e ainda não lido: não salva perdendo o pino em silêncio
+      let lugar = pino;
+      if (!lugar && rascunho.link.trim()) {
+        const r = await resolverLink(rascunho.link);
+        if (!r.pino) {
+          if (r.achado) setRascunho({ link: '', achado: r.achado });
+          setErro(r.achado ? 'Confirme o ponto de encontro: toque em "Usar este" ou "Não é".' : ERRO_LINK);
+          setSalvando(false);
+          return;
+        }
+        lugar = r.pino;
+        setPino(lugar);
+        setRascunho(SEM_RASCUNHO);
+      }
       const campos = {
         title: titulo.trim(),
         starts_at: quando.toISOString(),
         location_name: local.trim() || null,
-        latitude: pino?.lat ?? null,
-        longitude: pino?.lng ?? null,
+        latitude: lugar?.lat ?? null,
+        longitude: lugar?.lng ?? null,
         description: descricao.trim() || null,
         alert_lead_minutes: antecedencia,
         response_timeout_minutes: prazoPara(antecedencia),
@@ -198,7 +214,7 @@ export default function NovoEvento() {
           onChange={(_e, d) => d && juntar(pickerIos, d)} locale="pt-BR" />
       ) : null}
       <Campo rotulo="Ponto de encontro" value={local} onChangeText={setLocal} placeholder="Onde o grupo se reúne (endereço ou nome)" />
-      <PinoEncontro valor={pino} onTrocar={setPino} />
+      <PinoEncontro nome={local} valor={pino} onTrocar={setPino} rascunho={rascunho} onRascunho={setRascunho} />
       <Campo rotulo="Detalhes (opcional)" value={descricao} onChangeText={setDescricao} multiline
         style={{ minHeight: 72, textAlignVertical: 'top' }} />
 

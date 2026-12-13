@@ -13,7 +13,8 @@ import { useOrientacao } from '../orientacao';
 import { pegarConvitePendente } from '../convite';
 import { conferirAoAbrir } from '../chegadaAutomatica';
 import { verificarAtualizacoes } from '../atualizacao';
-import { supabase } from '../supabase';
+import { enviarPendentes, enviarStatus, useFila } from '../fila';
+import { emRecuperacao } from '../recuperacao';
 import { fonte, useCores } from '../tema';
 import {
   apresentarDoPush, configurarNotificacoes, extrairDadosDoPush, registrarToken, responderAcao,
@@ -57,6 +58,8 @@ function Navegacao() {
   useEffect(() => {
     if (!logado) return;
     registrarToken().catch(() => undefined);
+    // Veio do link "Esqueci a senha": escolhe a senha nova antes de tudo
+    if (emRecuperacao()) { router.push('/nova-senha'); return; }
     // Abriu um convite (evento ou grupo) antes de entrar: volta para ele
     const link = pegarConvitePendente();
     if (link) router.push({ pathname: link.tipo === 'grupo' ? '/grupo/[codigo]' : link.tipo === 'amigo' ? '/amigo/[codigo]' : '/convite/[codigo]', params: { codigo: link.codigo } });
@@ -100,8 +103,23 @@ function Navegacao() {
     return () => sub.remove();
   }, []);
 
-  // Chegada e fim automáticos (SPEC P19): ao abrir o app, confere a posição.
+  // Status guardado sem internet: tenta ao abrir, ao voltar e a cada 20 s.
   const eu = sessao?.user.id;
+  const pendentes = useFila().itens.length > 0;
+  useEffect(() => {
+    if (!eu) return;
+    const tentar = () => { enviarPendentes().catch(() => undefined); };
+    tentar();
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') tentar(); });
+    return () => sub.remove();
+  }, [eu]);
+  useEffect(() => {
+    if (!eu || !pendentes) return;
+    const t = setInterval(() => { enviarPendentes().catch(() => undefined); }, 20_000);
+    return () => clearInterval(t);
+  }, [eu, pendentes]);
+
+  // Marcação automática (SPEC P19): ao abrir o app, confere a posição.
   useEffect(() => {
     if (!eu) return;
     let rodando = false;
@@ -139,6 +157,7 @@ function Navegacao() {
           <Stack.Screen name="votacao/nova" options={{ presentation: 'modal', title: 'Nova votação' }} />
           <Stack.Screen name="emergencia/index" options={{ title: 'Dados de emergência' }} />
           <Stack.Screen name="emergencia/ver" options={{ title: 'Emergência' }} />
+          <Stack.Screen name="nova-senha" options={{ title: 'Nova senha' }} />
           <Stack.Screen name="novo-evento" options={{ presentation: 'modal', title: 'Novo evento' }} />
         </Stack.Protected>
         <Stack.Protected guard={!logado}>
@@ -160,7 +179,7 @@ function perguntarFim(eventoId: string, titulo: string) {
     { text: 'Agora não', style: 'cancel' },
     {
       text: 'Finalizar', onPress: async () => {
-        await supabase.rpc('set_readiness', { p_event: eventoId, p_status: 'finished' });
+        await enviarStatus(eventoId, 'finished');
         router.push({ pathname: '/evento/[id]', params: { id: eventoId } });
       },
     },

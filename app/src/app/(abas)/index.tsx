@@ -6,7 +6,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { Pencil, Plus, Trash2, type LucideIcon } from 'lucide-react-native';
 import { supabase } from '../../supabase';
 import { useMeuId } from '../../sessao';
-import { encerrado, listarEventos, resumo, type Evento } from '../../eventos';
+import { encerrado, eventosGuardados, listarEventos, resumo, type Evento } from '../../eventos';
 import { dia, hora, mensagemDeErro } from '../../formato';
 import { Aviso, Avatar, Botao, Cartao, Secao, Tela, Texto, Vazio } from '../../componentes/ui';
 import { SeloStatus } from '../../componentes/status';
@@ -25,6 +25,8 @@ export default function Eventos() {
 
   const carregar = useCallback(async () => {
     setCarregando(true);
+    // Os guardados aparecem já; a lista completa vem do servidor
+    eventosGuardados(eu).then((g) => { if (g.length) setEventos((l) => l ?? g); });
     try {
       setEventos(await listarEventos(eu));
       setAgora(Date.now());

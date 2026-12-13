@@ -1,25 +1,28 @@
 // T8 · Painel do evento: contagem, resumo, meu status e a lista em tempo real.
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Pressable, RefreshControl, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, AppState, Linking, Pressable, RefreshControl, View } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { Ban, Bell, BellOff, Flag, HeartPulse, MapPin, Navigation, Pencil, Plus, Share2 } from 'lucide-react-native';
 import { supabase } from '../../supabase';
 import { useMeuId } from '../../sessao';
-import { encerrado, lerEvento, nomeDe, resumo, type Evento, type Participante } from '../../eventos';
+import { comMeuStatus, encerrado, eventosGuardados, lerEvento, nomeDe, resumo, type Evento, type Participante } from '../../eventos';
 import { contagem, dia, ha, hora, mensagemDeErro } from '../../formato';
+import { enviarPendentes, enviarStatus, useFila } from '../../fila';
 import { ORDEM, type Escolhivel, type Prontidao, type Rsvp } from '../../status';
 import { Aviso, Botao, Campo, Cartao, ItemLista, Lista, Secao, Tela, Texto, Vazio } from '../../componentes/ui';
 import { compartilharConvite } from '../../convite';
 import { EscolhaStatus, SeloStatus } from '../../componentes/status';
 import { Votacoes } from '../../componentes/votacoes';
 import { esp, raio, useCores } from '../../tema';
-import { chegadaAutoLigada, registrarSaida, sincronizarCercas } from '../../chegadaAutomatica';
+import {
+  chegadaAutoLigada, depoisDoStatus, ligarChegadaAuto, temPermissaoSegundoPlano,
+} from '../../chegadaAutomatica';
 
 export default function Painel() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const c = useCores();
   const eu = useMeuId();
-  const [evento, setEvento] = useState<Evento | null | undefined>(undefined);
+  const [lido, setEvento] = useState<Evento | null | undefined>(undefined);
   const [erro, setErro] = useState('');
   const [carregando, setCarregando] = useState(false);
   const [agora, setAgora] = useState(() => Date.now());
@@ -28,13 +31,35 @@ export default function Painel() {
   const carregar = useCallback(async () => {
     setCarregando(true);
     try {
-      setEvento(await lerEvento(id));
+      setEvento(await lerEvento(id, eu));
       setErro('');
+      enviarPendentes();   // a leitura deu certo: tem rede
     } catch (e) {
       setErro(mensagemDeErro(e));
     }
     setCarregando(false);
-  }, [id]);
+  }, [id, eu]);
+
+  // Sem esperar a rede: a cópia guardada no celular
+  useEffect(() => {
+    eventosGuardados(eu).then((g) => {
+      const e = g.find((x) => x.id === id);
+      if (e) setEvento((atual) => atual ?? e);
+    });
+  }, [id, eu]);
+
+  // Meu status que ainda não chegou ao servidor
+  const fila = useFila();
+  const meus = fila.itens.filter((i) => i.evento === id);
+  const naFila = meus.length;
+  // Parado há 15 s já conta: sem rede, a resposta pode levar meio minuto
+  const semInternet = naFila > 0 && (fila.semRede || agora - Date.parse(meus[0].quando) > 15_000);
+  const evento = lido && naFila > 0 ? comMeuStatus(lido, eu) : lido;
+  const antes = useRef(0);
+  useEffect(() => {
+    if (naFila < antes.current) carregar();
+    antes.current = naFila;
+  }, [naFila, carregar]);
 
   // Tempo real (SPEC 7.4): ao conectar ou reconectar, recarrega tudo.
   useEffect(() => {
@@ -53,21 +78,26 @@ export default function Painel() {
   const eu_ = evento?.event_participants.find((p) => p.user_id === eu);
 
   async function escolherStatus(s: Escolhivel) {
+    await mandar(s);
+  }
+
+  // A tela muda na hora; sem rede, o status fica guardado e vai depois.
+  async function mandar(s: Prontidao, extra?: { km?: number | null; atrasado?: boolean }) {
     if (!evento || !eu_) return;
-    const antes = eu_.readiness;
-    trocarMeu({ readiness: s, readiness_updated_at: new Date().toISOString() });   // otimista
-    setEnviando(true);
-    const { error } = await supabase.rpc('set_readiness', { p_event: evento.id, p_status: s });
-    setEnviando(false);
-    if (error) {
-      trocarMeu({ readiness: antes });
-      setErro(mensagemDeErro(error));
-    } else {
-      setErro('');
-      // Chegada e fim automáticos (P19): onde a pessoa está ao sair vira o lugar de saída
-      const cercas = s === 'on_the_way' ? registrarSaida(evento.id, eu) : sincronizarCercas(eu);
-      cercas.catch(() => undefined);
+    trocarMeu({
+      readiness: s, readiness_updated_at: new Date().toISOString(), readiness_source: 'user',
+      distance_km: s === 'finished' ? extra?.km ?? eu_.distance_km : null,
+      ...(extra?.atrasado ? { rsvp: 'confirmed' as const } : {}),
+    });
+    const r = await enviarStatus(evento.id, s, extra);
+    if (r.estado === 'recusado') {
+      await carregar();   // volta ao que está no servidor
+      setErro(mensagemDeErro(r.erro));
+      return;
     }
+    setErro('');
+    // Marcação automática (P19): onde a pessoa se prepara e de onde ela sai
+    depoisDoStatus(evento.id, eu, s).catch(() => undefined);
   }
 
   async function responderConvite(r: Rsvp) {
@@ -160,7 +190,9 @@ export default function Painel() {
 
       <Cabecalho evento={evento} agora={agora} />
 
-      {erro ? <Aviso texto={erro} erro /> : null}
+      {semInternet
+        ? <Aviso texto="Sem internet. Seu status está guardado neste celular e vai sozinho quando a conexão voltar. Se puder, deixe o app aberto." />
+        : erro ? <Aviso texto={erro} erro /> : null}
       {podeSilenciar && eu_?.muted ? <Aviso texto="Avisos do grupo silenciados neste evento. Toque no sino para voltar a receber." /> : null}
 
       {cancelado ? <Aviso texto="Este evento foi cancelado pelo organizador." erro />
@@ -175,12 +207,7 @@ export default function Painel() {
         <Cartao>
           <View style={{ gap: esp[3] }}>
             <Texto>O prazo para responder passou. Se você ainda vai, avise o grupo para combinarem onde se encontrar.</Texto>
-            <Botao titulo="Saí atrasado" Icone={Navigation} largo carregando={enviando}
-              onPress={() => acao(async () => {
-                const r = await supabase.rpc('depart_late', { p_event: evento.id });
-                if (!r.error) registrarSaida(evento.id, eu).catch(() => undefined);
-                return r;
-              })} />
+            <Botao titulo="Saí atrasado" Icone={Navigation} largo onPress={() => mandar('on_the_way', { atrasado: true })} />
           </View>
         </Cartao>
       ) : null}
@@ -202,10 +229,10 @@ export default function Painel() {
           {janelaAberta
             ? <EscolhaStatus atual={eu_.readiness} onEscolher={escolherStatus} />
             : <Texto suave>Você poderá marcar seu status a partir das {hora(evento.alert_at)}, quando chega o alerta.</Texto>}
-          <DicaAutomatico temPino={evento.latitude != null} />
+          <DicaAutomatico evento={evento} status={eu_.readiness} eu={eu} />
           {janelaAberta && eu_.readiness && ['on_the_way', 'arrived', 'finished'].includes(eu_.readiness)
             ? <Finalizei participante={eu_} enviando={enviando}
-                onEnviar={(km) => acao(() => supabase.rpc('set_readiness', { p_event: evento.id, p_status: 'finished', p_distance_km: km }))} />
+                onEnviar={(km) => mandar('finished', { km })} />
             : null}
         </View>
       ) : null}
@@ -427,18 +454,53 @@ function Participantes({ evento: e, agora, eu }: { evento: Evento; agora: number
   );
 }
 
-/** Lembra que dá para ligar a chegada automática (P19), se o evento tem pino. */
-function DicaAutomatico({ temPino }: { temPino: boolean }) {
-  const [ligada, setLigada] = useState(true);
+async function estadoAutomatico(): Promise<'off' | 'parcial' | 'ok'> {
+  if (!(await chegadaAutoLigada())) return 'off';
+  return (await temPermissaoSegundoPlano()) ? 'ok' : 'parcial';
+}
+
+/** Marcação automática (P19): liga aqui mesmo e diz o que esperar neste evento. */
+function DicaAutomatico({ evento, status, eu }: { evento: Evento; status: Prontidao | null; eu: string }) {
+  const temPino = evento.latitude != null;
+  const [estado, setEstado] = useState<'carregando' | 'off' | 'parcial' | 'ok'>('carregando');
+  const [negado, setNegado] = useState(false);
   useEffect(() => {
-    let vivo = true;
-    chegadaAutoLigada().then((v) => { if (vivo) setLigada(v); });
-    return () => { vivo = false; };
+    const ler = () => { estadoAutomatico().then(setEstado); };
+    ler();
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') ler(); });   // voltou das configurações
+    return () => sub.remove();
   }, []);
-  if (!temPino || ligada) return null;
+
+  async function ligar() {
+    const r = await ligarChegadaAuto();
+    setNegado(r === 'negado');
+    setEstado(await estadoAutomatico());
+    // Já estava se preparando: vigia a saída a partir daqui
+    if (r !== 'negado') depoisDoStatus(evento.id, eu, status === 'preparing' ? status : '').catch(() => undefined);
+  }
+
+  if (estado === 'carregando') return null;
+  if (estado === 'off') {
+    return (
+      <View style={{ gap: esp[2], alignItems: 'flex-start' }}>
+        <Texto estilo="legenda" suave>
+          {temPino ? 'O app pode marcar sozinho quando você sai, chega e volta.'
+            : 'O app pode marcar sozinho quando você sai e quando volta.'}
+          {' Ligue antes de sair. Sua localização fica só no celular.'}
+        </Texto>
+        <Botao titulo="Ligar marcação automática" tipo="secundario" compacto Icone={MapPin} onPress={ligar} />
+        {negado ? <Aviso texto="Sem permissão de localização. Libere nas configurações do celular." erro /> : null}
+      </View>
+    );
+  }
   return (
-    <Texto estilo="legenda" suave>
-      {'Este encontro tem pino no mapa. Ligue a "Chegada e fim automáticos" no Perfil para o app marcar No ponto quando você chegar.'}
-    </Texto>
+    <View style={{ gap: esp[2], alignItems: 'flex-start' }}>
+      <Texto estilo="legenda" suave>
+        {temPino ? 'Marcação automática ligada: saída (depois de "Me preparando"), chegada e fim.'
+          : 'Marcação automática ligada para a saída e o fim. Este encontro não tem pino no mapa: marque "No ponto" ao chegar.'}
+        {estado === 'parcial' ? ' Falta permitir a localização "o tempo todo"; sem isso, o app só confere quando você abre.' : ''}
+      </Texto>
+      {estado === 'parcial' ? <Botao titulo="Abrir configurações" tipo="secundario" compacto onPress={() => Linking.openSettings()} /> : null}
+    </View>
   );
 }

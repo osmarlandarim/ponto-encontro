@@ -67,6 +67,7 @@ O `versionCode` aparece em `eas build:view <id>` (`appBuildVersion`) e sobe sozi
 
 ```powershell
 npx expo install <pacote>   # sempre, em vez de npm install
+npm test                    # regras da fila de status sem internet
 npx tsc --noEmit            # tipos
 npx expo-doctor             # dependências e configuração
 ```

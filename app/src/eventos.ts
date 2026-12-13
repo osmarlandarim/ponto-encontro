@@ -1,4 +1,7 @@
 // Leitura de eventos e participantes (SPEC 7.3).
+import { comFila } from './filaRegras';
+import { itensDoEvento } from './fila';
+import { guardarEvento, guardarLista, lerGuardados } from './guardados';
 import { supabase } from './supabase';
 import type { Prontidao, Rsvp } from './status';
 
@@ -46,13 +49,30 @@ export async function listarEventos(eu: string): Promise<Evento[]> {
     .eq('meu.user_id', eu).eq('meu.hidden', false)
     .gte('ends_at', desde).order('starts_at', { ascending: true });
   if (error) throw error;
-  return (data ?? []) as unknown as Evento[];
+  const eventos = (data ?? []) as unknown as Evento[];
+  guardarLista(eu, eventos);
+  return eventos.map((e) => comMeuStatus(e, eu));
 }
 
-export async function lerEvento(id: string): Promise<Evento | null> {
+/** Os eventos perto, guardados no celular: abre na hora e sem internet. */
+export async function eventosGuardados(eu: string): Promise<Evento[]> {
+  return (await lerGuardados(eu)).map((e) => comMeuStatus(e, eu));
+}
+
+/** Mostra o meu status que ainda está na fila para enviar (fila.ts). */
+export function comMeuStatus(e: Evento, eu: string): Evento {
+  const itens = itensDoEvento(e.id);
+  if (itens.length === 0) return e;
+  return { ...e, event_participants: e.event_participants.map((p) => (p.user_id === eu ? comFila(p, itens) : p)) };
+}
+
+export async function lerEvento(id: string, eu?: string): Promise<Evento | null> {
   const { data, error } = await supabase.from('events').select(CAMPOS).eq('id', id).maybeSingle();
   if (error) throw error;
-  return data as unknown as Evento | null;
+  const evento = data as unknown as Evento | null;
+  if (!evento || !eu) return evento;
+  guardarEvento(eu, evento);
+  return comMeuStatus(evento, eu);
 }
 
 /** Prazo de resposta para cada antecedência do alerta (P14): mais tempo para responder num alerta longo. */

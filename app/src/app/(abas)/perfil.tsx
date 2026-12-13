@@ -53,7 +53,7 @@ export default function Perfil() {
     }
   }
 
-  // Chegada e fim automáticos (SPEC P19)
+  // Marcação automática (SPEC P19)
   async function trocarAuto(v: boolean) {
     if (!v) {
       setAuto('off');
@@ -131,8 +131,8 @@ export default function Perfil() {
 
       <Secao>Localização</Secao>
       <Chave
-        rotulo="Chegada e fim automáticos"
-        descricao={'Marca "No ponto" quando você chega a um encontro com pino no mapa, e "Finalizei" quando volta para o lugar de onde saiu. Sua localização fica só no celular: o servidor recebe só o status.'}
+        rotulo="Marcação automática"
+        descricao={'Marca "A caminho" se você esquecer, quando se afasta 500 m de onde marcou "Me preparando"; "No ponto" quando você chega a um encontro com pino no mapa; e "Finalizei" quando volta para o lugar de onde saiu. Sua localização fica só no celular: o servidor recebe só o status.'}
         valor={auto !== 'off'}
         onTrocar={trocarAuto}
       />
