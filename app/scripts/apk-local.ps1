@@ -5,6 +5,8 @@
 # Pré-requisitos (uma vez):
 #   - Android Studio instalado (usa o JDK dele e o SDK em %LOCALAPPDATA%\Android\Sdk);
 #   - google-services.json nesta pasta (app/);
+#   - .env.local com SENTRY_AUTH_TOKEN, SENTRY_ORG e SENTRY_PROJECT (fora do git):
+#     com eles os erros no Sentry mostram arquivo e linha. Sem eles o APK sai igual.
 #   - credentials.json + credentials/android/keystore.jks baixados da Expo:
 #       npx eas-cli@latest credentials -p android
 #       -> credentials.json: Upload/Download... -> Download credentials from EAS to credentials.json
@@ -37,6 +39,17 @@ if (-not (Test-Path "$env:JAVA_HOME\bin\java.exe")) { throw "JDK do Android Stud
 if (-not (Test-Path 'google-services.json')) { throw 'Falta o google-services.json nesta pasta.' }
 if (-not $SemChave -and -not (Test-Path 'credentials.json')) {
   throw 'Falta o credentials.json (chave de assinatura). Veja o topo deste script.'
+}
+
+# Sentry: manda o mapa do código junto com o build. O gradle não lê o .env.local.
+if (Test-Path '.env.local') {
+  foreach ($l in Get-Content '.env.local') {
+    if ($l -match '^\s*(SENTRY_[A-Z_]+)\s*=\s*"?([^"]*)"?\s*$') { Set-Item "env:$($Matches[1])" $Matches[2].Trim() }
+  }
+}
+if (-not ($env:SENTRY_AUTH_TOKEN -and $env:SENTRY_ORG -and $env:SENTRY_PROJECT)) {
+  Write-Host '== Sem SENTRY_* no .env.local: os erros deste APK vão aparecer sem arquivo e linha.' -ForegroundColor Yellow
+  $env:SENTRY_DISABLE_AUTO_UPLOAD = 'true'
 }
 
 # Dados públicos do projeto (os mesmos do app)

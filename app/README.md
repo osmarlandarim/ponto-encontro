@@ -53,6 +53,12 @@ No fim aparece um link e um QR code para instalar o APK no celular.
 npx eas-cli@latest update --channel preview --environment preview --message "o que mudou"
 ```
 
+Depois, mande o mapa do código ao Sentry, para os erros mostrarem arquivo e linha (lê `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` e `SENTRY_PROJECT` do `.env.local`, que fica fora do git):
+
+```powershell
+node scripts/mapa-sentry.mjs
+```
+
 A atualização só chega a APKs com o mesmo `runtimeVersion`, que é a `version` do [app.json](app.json) (policy `appVersion`).
 
 **Mudança nativa** (pacote novo com código nativo, permissão, plugin ou SDK no `app.json`): suba a `version` do [app.json](app.json) (ex.: 0.1.0 → 0.2.0), gere o APK e registre a build para o app avisar quem está na versão antiga (migration 016):

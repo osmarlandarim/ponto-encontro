@@ -1,4 +1,5 @@
 // Datas e horas no fuso do aparelho, em pt-BR e 24 h.
+import { relatar } from './erros';
 
 export const hora = (iso: string | Date) =>
   new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -110,5 +111,6 @@ export function mensagemDeErro(e: unknown): string {
   const cod = texto.match(/ERR_[A-Z_]+/)?.[0];
   if (cod && ERROS[cod]) return ERROS[cod];
   if (/network|fetch/i.test(texto)) return 'Sem conexão. Tente de novo.';
+  relatar(texto);   // não previsto: precisa chegar até nós
   return cod ? `Não deu certo (${cod}).` : 'Não deu certo. Tente de novo.';
 }

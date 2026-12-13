@@ -418,7 +418,7 @@ Referência visual: o protótipo HTML do painel.
 | Offline | **Feito (dez/2026), em `src/fila.ts`.** Todo status (toque no painel, botão da notificação, "Saí atrasado", chegada e fim automáticos) é gravado no celular antes de ser enviado. Sem rede, o painel avisa que está guardado. Novas tentativas: ao abrir e ao voltar para o app, a cada 20 s com ele aberto, e com ele fechado quando chega um push ou uma cerca é cruzada. Por evento vale o último toque; "Finalizei" mantém o passo anterior (R-ST3). Se o servidor recusar depois (evento encerrado), a pessoa recebe um aviso. O horário gravado é o da chegada ao servidor. O app abre logado sem rede e mostra até 3 eventos guardados (início em até 48 h). RSVP e votos ainda exigem rede. |
 | Idioma | pt-BR no MVP, com textos em arquivo de tradução para permitir outros idiomas depois. Os códigos `ERR_*` são traduzidos no app. |
 | Acessibilidade | Status nunca indicado só por cor (sempre ícone + texto), alvos de toque ≥ 44 pt e suporte a fonte grande. |
-| Observabilidade | Logs estruturados na Edge Function (job, evento, quantos destinatários, erros) e Sentry no app. |
+| Observabilidade | Logs estruturados na Edge Function (job, evento, quantos destinatários, erros) e Sentry no app (dez/2026, plano gratuito, `src/erros.ts`). Vai só o erro, o modelo do aparelho e a versão do app; sem nome, e-mail, lugar, toques, gravação de tela ou medição de uso (`src/errosRegras.ts`). A política de privacidade precisa citar o Sentry. |
 | Nome | O nome exibido aparece só no `app.json` e no arquivo de textos. O bundle ID é neutro. |
 
 ## 14. Dúvidas
