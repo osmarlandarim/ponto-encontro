@@ -33,6 +33,9 @@ export const ACOES_CONVITE = [
   { identifier: 'rsvp_declined', buttonTitle: 'Não vou' },
 ] as const;
 const RSVP = new Set<string>(ACOES_CONVITE.map((a) => a.identifier));
+/** Evento com itens obrigatórios (P16): "Vou" abre o app, para a pessoa ver os itens antes. */
+export const CATEGORIA_CONVITE_OBRIGATORIO = 'invite_required';
+export const ACAO_VER_OBRIGATORIOS = 'abrir_obrigatorios';
 
 /** Aviso do grupo: alguém do evento mudou de status (SPEC 9.1.2). Sem botões. */
 export const CANAL_GRUPO = 'group';
@@ -85,11 +88,13 @@ export async function garantirCanalECategoria(): Promise<void> {
     });
   }
 
-  const botoes = (lista: readonly { identifier: string; buttonTitle: string }[]) =>
-    lista.map((a) => ({ identifier: a.identifier, buttonTitle: a.buttonTitle, options: { opensAppToForeground: false } }));
+  const botoes = (lista: readonly { identifier: string; buttonTitle: string; abre?: boolean }[]) =>
+    lista.map((a) => ({ identifier: a.identifier, buttonTitle: a.buttonTitle, options: { opensAppToForeground: !!a.abre } }));
   await Notifications.setNotificationCategoryAsync(CATEGORIA, botoes(ACOES));
   await Notifications.setNotificationCategoryAsync(CATEGORIA_SAIDA, botoes([{ identifier: ACAO_NAO_SAI, buttonTitle: 'Ainda não saí' }]));
   await Notifications.setNotificationCategoryAsync(CATEGORIA_CONVITE, botoes(ACOES_CONVITE));
+  await Notifications.setNotificationCategoryAsync(CATEGORIA_CONVITE_OBRIGATORIO,
+    botoes([{ identifier: ACAO_VER_OBRIGATORIOS, buttonTitle: 'Vou', abre: true }, ...ACOES_CONVITE.slice(1)]));
 }
 
 /** Pede permissão, pega o token do Expo e grava no banco. Devolve o token. */
@@ -187,7 +192,7 @@ export async function apresentarDoPush(dados: Record<string, unknown>, origem: O
       title: dados.titulo,
       body: typeof dados.corpo === 'string' ? dados.corpo : '',
       data: { kind: dados.kind as string, event_id: `${dados.event_id ?? ''}` },
-      categoryIdentifier: tipo.categoria,
+      categoryIdentifier: dados.kind === 'event_invite' && dados.required ? CATEGORIA_CONVITE_OBRIGATORIO : tipo.categoria,
       sound: 'default',
       priority: tipo.prioridade,
     },

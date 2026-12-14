@@ -10,6 +10,8 @@ import { dia, hora, mensagemDeErro } from '../formato';
 import { lerEvento, prazoPara, type Evento } from '../eventos';
 import { Aviso, Botao, Campo, CampoToque, Cartao, Chip, Secao, Tela, Texto } from '../componentes/ui';
 import { FormVotacao, argumentosDaVotacao, novoRascunho, prazosPossiveis, type RascunhoVotacao } from '../componentes/formVotacao';
+import { EditorItens, useEditorItens } from '../componentes/lista';
+import { OBRIGATORIOS_COMUNS, juntarItens, mesmosItens } from '../listaRegras';
 import { esp } from '../tema';
 import { ERRO_LINK, PinoEncontro, SEM_RASCUNHO, resolverLink, type Rascunho } from '../componentes/pino';
 import type { Coordenadas } from '../localizacao';
@@ -57,6 +59,26 @@ export default function NovoEvento() {
   // Votações criadas junto com o evento (SPEC P17); no máximo 3
   const [votacoes, setVotacoes] = useState<RascunhoVotacao[]>([]);
   const [agora] = useState(() => Date.now());
+  // Itens obrigatórios (SPEC P16). Nulo: na edição, ainda não leu os atuais
+  const levar = useEditorItens();
+  const [levarAntes, setLevarAntes] = useState<string[] | null>(editar ? null : []);
+  const [usados, setUsados] = useState<string[]>([]);
+  const { setItens: setLevar } = levar;
+
+  useEffect(() => {
+    if (editar) {
+      supabase.from('event_required_items').select('label').eq('event_id', editar).order('position').then(({ data }) => {
+        if (!data) return;
+        const atuais = data.map((i) => i.label as string);
+        setLevarAntes(atuais);
+        setLevar((i) => juntarItens(atuais, i.join('\n')));
+      });
+    }
+    // Sugestões: o que eu já pedi em outros eventos
+    supabase.from('event_required_items').select('label, events!inner(organizer_id)').eq('events.organizer_id', eu)
+      .order('created_at', { ascending: false }).limit(60)
+      .then(({ data }) => setUsados(juntarItens([], (data ?? []).map((i) => i.label as string).join('\n')).slice(0, 8)));
+  }, [editar, eu, setLevar]);
 
   // Edição: preenche com o evento atual
   useEffect(() => {
@@ -119,6 +141,8 @@ export default function NovoEvento() {
       if ('erro' in r) return setErro(r.erro);
       argsVotacoes.push(r.args);
     }
+    const obrigatorios = levar.todos();
+    if (obrigatorios.length > 20) return setErro('No máximo 20 itens obrigatórios.');
     if (!pino && rascunho.achado) return setErro('Confirme o ponto de encontro: toque em "Usar este" ou "Não é".');
     setSalvando(true);
     try {
@@ -179,6 +203,13 @@ export default function NovoEvento() {
         if (error) throw error;
         evento = (data as { id: string }).id;
       }
+      const falhas: string[] = [];
+      // Antes dos convites: quem é convidado já vê os obrigatórios
+      if (levarAntes && !mesmosItens(levarAntes, obrigatorios)) {
+        const { error: e4 } = await supabase.rpc('set_required_items', { p_event: evento, p_items: obrigatorios });
+        if (e4 && original) throw e4;
+        if (e4) falhas.push(`Itens obrigatórios: ${mensagemDeErro(e4)} Ponha de novo em Editar evento.`);
+      }
       if (grupo || escolhidos.size) {
         const { error: e2 } = await supabase.rpc('invite_to_event', {
           p_event: evento, p_users: [...escolhidos], p_group: grupo,
@@ -186,13 +217,12 @@ export default function NovoEvento() {
         if (e2) throw e2;
       }
       // Depois dos convites: quem foi convidado recebe "Vote: ..."
-      const falhas: string[] = [];
       for (const a of argsVotacoes) {
         const { error: e3 } = await supabase.rpc('create_poll', { p_event: evento, ...a });
-        if (e3) falhas.push(`${a.p_title}: ${mensagemDeErro(e3)}`);
+        if (e3) falhas.push(`Votação ${a.p_title}: ${mensagemDeErro(e3)} Crie de novo pelo painel.`);
       }
       router.dismissTo({ pathname: '/evento/[id]', params: { id: evento } });
-      if (falhas.length) Alert.alert('Evento criado, mas uma votação não', `${falhas.join('\n')}\n\nCrie de novo pelo painel do evento.`);
+      if (falhas.length) Alert.alert('Evento criado, mas faltou uma parte', falhas.join('\n\n'));
     } catch (e) {
       setErro(mensagemDeErro(e));
       setSalvando(false);
@@ -233,6 +263,14 @@ export default function NovoEvento() {
       <View style={{ flexDirection: 'row', gap: esp[2], flexWrap: 'wrap' }}>
         {(DURACOES.includes(duracao) ? DURACOES : [...DURACOES, duracao].sort((a, b) => a - b)).map((h) => <Chip key={h} texto={`${String(h).replace('.', ',')} h`} selecionado={duracao === h} onPress={() => setDuracao(h)} />)}
       </View>
+
+      <Secao>Itens obrigatórios</Secao>
+      <Texto estilo="legenda" suave>
+        Opcional. Quem confirma vê o que é obrigatório levar, e os itens entram na lista de cada um.
+        {original ? ' Item novo avisa quem já confirmou.' : ''}
+      </Texto>
+      <EditorItens itens={levar.itens} onItens={levar.setItens} texto={levar.texto} onTexto={levar.setTexto} maximo={20}
+        sugestoes={juntarItens(usados, OBRIGATORIOS_COMUNS.join('\n')).slice(0, 10)} />
 
       <Secao>Convidar</Secao>
       {grupos.length === 0 && amigos.length === 0 ? (

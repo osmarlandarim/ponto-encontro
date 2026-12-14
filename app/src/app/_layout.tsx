@@ -14,10 +14,11 @@ import { pegarConvitePendente } from '../convite';
 import { conferirAoAbrir } from '../chegadaAutomatica';
 import { verificarAtualizacoes } from '../atualizacao';
 import { enviarPendentes, enviarStatus, useFila } from '../fila';
+import { enviarMarcas } from '../lista';
 import { emRecuperacao } from '../recuperacao';
 import { fonte, useCores } from '../tema';
 import {
-  apresentarDoPush, configurarNotificacoes, extrairDadosDoPush, registrarToken, responderAcao,
+  ACAO_VER_OBRIGATORIOS, apresentarDoPush, configurarNotificacoes, extrairDadosDoPush, registrarToken, responderAcao,
 } from '../notificacoes';
 
 SplashScreen.preventAutoHideAsync();
@@ -69,12 +70,19 @@ function Navegacao() {
     if (!logado) return;
     // Toque na notificação: botão grava o status; corpo abre o painel do evento.
     const abrir = (r: Notifications.NotificationResponse) => {
-      if (r.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+      const confirmar = r.actionIdentifier === ACAO_VER_OBRIGATORIOS;
+      if (!confirmar && r.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
       const dados = extrairDadosDoPush(r.notification);
       const evento = typeof dados.event_id === 'string' && dados.event_id ? dados.event_id : null;
       const grupo = typeof dados.group_id === 'string' && dados.group_id ? dados.group_id : null;
       if (dados.kind === 'emergency_view') router.push('/emergencia');
-      else if (evento) router.push({ pathname: '/evento/[id]', params: { id: evento } });
+      else if (evento && confirmar) {
+        Notifications.dismissNotificationAsync(r.notification.request.identifier).catch(() => undefined);   // o botão não tira sozinho
+        router.push({ pathname: '/evento/[id]', params: { id: evento, confirmar: '1' } });
+      } else if (evento) {
+        router.push({ pathname: '/evento/[id]', params: { id: evento } });
+        if (dados.kind === 'required_added') router.push({ pathname: '/lista/[evento]', params: { evento } });
+      }
       else if (grupo) router.push({ pathname: '/grupos/[id]', params: { id: grupo } });
     };
     const ultima = Notifications.getLastNotificationResponse();
@@ -82,7 +90,7 @@ function Navegacao() {
 
     const resposta = Notifications.addNotificationResponseReceivedListener((r) => {
       // Em segundo plano no Android quem trata os botões é a tarefa (src/tarefaNotificacao.ts).
-      if (r.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) {
+      if (r.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER && r.actionIdentifier !== ACAO_VER_OBRIGATORIOS) {
         if (Platform.OS === 'android' && AppState.currentState !== 'active') return;
         responderAcao(r, 'app');
         return;
@@ -108,7 +116,10 @@ function Navegacao() {
   const pendentes = useFila().itens.length > 0;
   useEffect(() => {
     if (!eu) return;
-    const tentar = () => { enviarPendentes().catch(() => undefined); };
+    const tentar = () => {
+      enviarPendentes().catch(() => undefined);
+      enviarMarcas(eu).catch(() => undefined);   // lista do que levar
+    };
     tentar();
     const sub = AppState.addEventListener('change', (st) => { if (st === 'active') tentar(); });
     return () => sub.remove();
@@ -155,6 +166,9 @@ function Navegacao() {
           <Stack.Screen name="evento/[id]" options={{ title: '' }} />
           <Stack.Screen name="grupos/[id]" options={{ title: 'Grupo' }} />
           <Stack.Screen name="votacao/nova" options={{ presentation: 'modal', title: 'Nova votação' }} />
+          <Stack.Screen name="lista/[evento]" options={{ title: 'O que levar' }} />
+          <Stack.Screen name="listas/index" options={{ title: 'Minhas listas' }} />
+          <Stack.Screen name="listas/editar" options={{ title: 'Nova lista' }} />
           <Stack.Screen name="emergencia/index" options={{ title: 'Dados de emergência' }} />
           <Stack.Screen name="emergencia/ver" options={{ title: 'Emergência' }} />
           <Stack.Screen name="nova-senha" options={{ title: 'Nova senha' }} />

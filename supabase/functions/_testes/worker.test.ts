@@ -331,3 +331,32 @@ Deno.test("convite avisa das votações abertas", () => {
   const duas = montarConteudo(entrega({ kind: "event_invite", subject_name: "Ana", payload: { polls: ["Rota", "Parada do café"] } }));
   assertEquals(duas.body.includes("Tem votação: Rota e Parada do café."), true);
 });
+
+// ------------------------------------------------ lista do que levar (020)
+Deno.test("prontidão mostra o andamento da lista e o obrigatório que falta", () => {
+  const antes = new Date("2026-12-12T10:00:00Z");
+  const corpo = (payload: Entrega["payload"]) => montarConteudo(entrega({ payload }), antes).body;
+  assertEquals(corpo(null), "Como você está? Responda até 07:15.");
+  assertEquals(corpo({ list_done: 7, list_total: 7, missing: [] }), "Como você está? Responda até 07:15. Lista: 7 de 7.");
+  assertEquals(corpo({ list_done: 3, list_total: 7, missing: ["Capacete"] }),
+    "Como você está? Responda até 07:15. Lista: 3 de 7. Falta o obrigatório: Capacete.");
+  assertEquals(corpo({ list_done: 0, list_total: 5, missing: ["A", "B", "C", "D", "E"] }),
+    "Como você está? Responda até 07:15. Lista: 0 de 5. Faltam os obrigatórios: A, B, C e mais 2.");
+});
+
+Deno.test("convite diz o que é obrigatório e pede o botão que abre o app", () => {
+  const m = montarConteudo(entrega({ kind: "event_invite", subject_name: "Ana", payload: { required: ["Capacete", "Luz"] } }));
+  assertMatch(m.body, /07:30\. Obrigatório levar: Capacete e Luz\. Você vai\?$/);
+  assertEquals(m.data, { kind: "event_invite", event_id: "evt-1", required: "1" });
+  const sem = montarConteudo(entrega({ kind: "event_invite", subject_name: "Ana", payload: {} }));
+  assertMatch(sem.body, /07:30\. Você vai\?$/);
+  assertEquals(sem.data, { kind: "event_invite", event_id: "evt-1" });
+});
+
+Deno.test("item obrigatório novo", () => {
+  const um = montarConteudo(entrega({ kind: "required_added", payload: { items: ["Colete"] } }));
+  assertEquals(um.title, "Novo item obrigatório: Colete");
+  assertEquals(um.body, "Pedal · já está na sua lista do que levar");
+  assertEquals(montarConteudo(entrega({ kind: "required_added", payload: { items: ["Colete", "Luz"] } })).title,
+    "Novos itens obrigatórios: Colete e Luz");
+});

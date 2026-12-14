@@ -19,6 +19,8 @@ Navegação com Expo Router (rotas em [src/app](src/app)) e o visual do design s
 | [amigo/[codigo].tsx](src/app/amigo/[codigo].tsx) | T14 · Link de amizade (`ponto://amigo/<codigo>`): adiciona na hora, com ou sem login |
 | [grupos/[id].tsx](src/app/grupos/[id].tsx) | T13 · Detalhe do grupo: membros e papéis (admin, posse, remover), convidar amigos, link, renomear, sair e apagar |
 | [votacao/nova.tsx](src/app/votacao/nova.tsx) | Criar votação (rota, ponto de encontro, parada ou outra): opções, "Outra" e prazo (modal) |
+| [lista/[evento].tsx](src/app/lista/%5Bevento%5D.tsx) | T15 · O que levar no evento: obrigatórios e meus itens; marcar funciona sem internet |
+| [listas/](src/app/listas/) | Minhas listas modelo: ver, criar, alterar e apagar |
 | [emergencia/index.tsx](src/app/emergencia/index.tsx) | Meus dados de emergência: contatos, saúde, quem pode ver e quem abriu |
 | [emergencia/ver.tsx](src/app/emergencia/ver.tsx) | Dados de emergência de alguém do evento (registra e avisa a pessoa) |
 

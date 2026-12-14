@@ -88,6 +88,11 @@ const ERROS: Record<string, string> = {
   ERR_INVALID_ROLE: 'Papel inválido.',
   ERR_INVALID_NAME: 'Dê um nome ao grupo (até 60 caracteres).',
   ERR_NOT_GROUP_ADMIN: 'Só o dono ou um admin do grupo pode fazer isso.',
+  ERR_INVALID_ITEM: 'Cada item pode ter até 60 letras.',
+  ERR_TOO_MANY_ITEMS: 'São itens demais para uma lista só.',
+  ERR_INVALID_LIST_NAME: 'Dê um nome à lista (até 40 letras).',
+  ERR_TOO_MANY_LISTS: 'Você já tem 20 listas. Apague uma para criar outra.',
+  ERR_LIST_NOT_FOUND: 'Esta lista não existe mais.',
   ERR_TOO_MANY: 'Pessoas demais de uma vez.',
   ERR_TOO_MANY_REQUESTS: 'Muitas tentativas. Espere um pouco.',
 };

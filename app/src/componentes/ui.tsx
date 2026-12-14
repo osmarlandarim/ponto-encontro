@@ -1,10 +1,11 @@
 // Componentes base do padrão visual (design system "Ponto").
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
-  ActivityIndicator, Image, Modal, Pressable, ScrollView, Switch, Text, TextInput, View,
-  type PressableProps, type ScrollViewProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle,
+  ActivityIndicator, Image, Keyboard, Modal, Platform, Pressable, ScrollView, Switch, Text, TextInput, View, useWindowDimensions,
+  type PressableProps, type ScrollViewInstance, type ScrollViewProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { useIsFocused } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { LucideIcon } from 'lucide-react-native';
 import { esp, fonte, raio, tamanho, tipografia, useCores, type EstiloTexto } from '../tema';
@@ -23,19 +24,59 @@ export function Texto({
 }
 
 // ------------------------------------------------------------------ Tela
-/** Tela rolável com o fundo do tema e as margens padrão. */
 /** Largura máxima do conteúdo em telas grandes (dp). */
 export const LARGURA_MAXIMA = 640;
 
+/**
+ * No Android o app ocupa a tela toda e o teclado abre por cima. Devolve quanto
+ * ele cobre da rolagem e traz o campo em uso para a parte visível.
+ */
+function useTeclado(rolagem: RefObject<ScrollViewInstance | null>, posicao: RefObject<number>): number {
+  const [coberto, setCoberto] = useState(0);
+  const topo = useRef(0);   // onde o teclado começa
+  const naFrente = useIsFocused();   // as telas de baixo na pilha não se mexem
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !naFrente) return;
+    const abriu = Keyboard.addListener('keyboardDidShow', (e) => {
+      topo.current = e.endCoordinates.screenY;
+      rolagem.current?.getNativeScrollRef()?.measureInWindow((_x, y, _l, altura) => {
+        setCoberto((antes) => Math.max(0, y + altura + antes - topo.current));
+      });
+    });
+    const fechou = Keyboard.addListener('keyboardDidHide', () => setCoberto(0));
+    return () => { abriu.remove(); fechou.remove(); setCoberto(0); };
+  }, [rolagem, naFrente]);
+
+  useEffect(() => {
+    if (coberto === 0) return;
+    const t = setTimeout(() => {
+      TextInput.State.currentlyFocusedInput()?.measureInWindow((_x, y, _l, altura) => {
+        // Folga para a ajuda e o botão logo abaixo do campo
+        const falta = y + altura + 96 - topo.current;
+        if (falta > 0) rolagem.current?.scrollTo({ y: posicao.current + falta });
+      });
+    }, 50);
+    return () => clearTimeout(t);
+  }, [coberto, rolagem, posicao]);
+  return coberto;
+}
+
+/** Tela rolável com o fundo do tema e as margens padrão. */
 export function Tela({
   children, titulo, semTopo, contentContainerStyle, ...resto
 }: ScrollViewProps & { titulo?: string; semTopo?: boolean }) {
   const c = useCores();
   const margem = useSafeAreaInsets();
+  const rolagem = useRef<ScrollViewInstance>(null);
+  const posicao = useRef(0);
+  const teclado = useTeclado(rolagem, posicao);
   return (
     <ScrollView
       {...resto}
-      style={{ flex: 1, backgroundColor: c.fundo }}
+      ref={rolagem}
+      onScroll={(e) => { posicao.current = e.nativeEvent.contentOffset.y; }}
+      scrollEventThrottle={32}
+      style={{ flex: 1, backgroundColor: c.fundo, marginBottom: teclado }}
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={[
@@ -318,6 +359,7 @@ export function Opcoes({ visivel, titulo, descricao, opcoes, onFechar }: {
 }) {
   const c = useCores();
   const margem = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
   return (
     <Modal visible={visivel} transparent animationType="fade" onRequestClose={onFechar} statusBarTranslucent navigationBarTranslucent>
       <Pressable onPress={onFechar} accessibilityLabel="Fechar" style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' }}>
@@ -328,9 +370,9 @@ export function Opcoes({ visivel, titulo, descricao, opcoes, onFechar }: {
         }}>
           {titulo ? <Texto estilo="subtitulo" accessibilityRole="header" style={{ paddingHorizontal: esp[3] }}>{titulo}</Texto> : null}
           {descricao ? <Texto estilo="legenda" suave style={{ paddingHorizontal: esp[3], marginTop: esp[1] }}>{descricao}</Texto> : null}
-          <View style={{ marginTop: esp[2] }}>
-            {[...opcoes, { texto: 'Cancelar', onPress: () => undefined } as Opcao].map((o) => (
-              <Pressable key={o.texto} accessibilityRole="button"
+          <ScrollView style={{ marginTop: esp[2], maxHeight: height * 0.6 }}>
+            {[...opcoes, { texto: 'Cancelar', onPress: () => undefined } as Opcao].map((o, i) => (
+              <Pressable key={i} accessibilityRole="button"
                 onPress={() => { onFechar(); o.onPress(); }}
                 style={({ pressed }) => ({
                   minHeight: tamanho.toqueMin, justifyContent: 'center', paddingHorizontal: esp[3],
@@ -339,7 +381,7 @@ export function Opcoes({ visivel, titulo, descricao, opcoes, onFechar }: {
                 <Texto estilo="rotulo" cor={o.perigo ? c.perigo : o.texto === 'Cancelar' ? c.textoSuave : c.texto}>{o.texto}</Texto>
               </Pressable>
             ))}
-          </View>
+          </ScrollView>
         </Pressable>
       </Pressable>
     </Modal>

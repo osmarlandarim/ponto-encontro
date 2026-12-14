@@ -30,7 +30,7 @@ App mobile (iOS e Android) que mostra, em tempo real, em que etapa cada particip
 - Exclusão de conta (LGPD).
 
 ### 2.2 Fora do MVP
-Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS. QR code de emergência (P15). Lista do que levar e itens obrigatórios (P16).
+Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS. QR code de emergência (P15). Itens do grupo, "Eu levo" (parte 3 da P16).
 
 > As tabelas `external_connections` e `external_connection_tokens` (Strava) já existem no schema, mas não aparecem na interface no MVP.
 
@@ -129,6 +129,7 @@ Todo horário em `timestamptz` (UTC). Todo id em `uuid`, exceto `event_status_lo
 | `event_status_log` | `id`, `event_id`, `user_id`, `kind` (`rsvp` \| `readiness`), `from_rsvp`, `to_rsvp`, `from_status`, `to_status`, `source` (`user` \| `timeout` \| `system`), `created_at` | Só inserção: um trigger recusa UPDATE (`ERR_IMMUTABLE`). Linhas `rsvp` preenchem só os campos de RSVP; linhas `readiness`, só os de status. |
 | `event_jobs` | `event_id`, `kind` (`alert` \| `timeout`), `run_at`, `state` (`pending` \| `running` \| `done` \| `cancelled` \| `failed`), `attempts`, `last_error`, `locked_at`, `executed_at` | PK `(event_id, kind)`: uma linha por tipo de job. Reagendar muda a linha em vez de criar outra. |
 | `push_deliveries` | `id`, `event_id?`, `group_id?`, `user_id` (destinatário), `kind` (`readiness` \| `event_cancelled` \| `event_rescheduled` \| `late_departure` \| `event_invite` \| `friend_request` \| `group_invite`), `dedupe_key`, `subject_user_id?`, `state` (`queued` \| `sending` \| `sent` \| `failed` \| `skipped`), `attempts`, `not_before`, `locked_at`, `tickets` (jsonb), `last_error`, `created_at`, `sent_at`, `receipts_checked_at` | Fila e registro de pushes. Único em `(event_id, user_id, kind, dedupe_key)` com `nulls not distinct`, o que impede push duplicado também sem evento. `event_id` é nulo em `friend_request` e `group_invite`. `dedupe_key`: `alert`, `cancel`, `invite`, o epoch do novo horário, `late:<user_id>`, `friend:<user_id>` ou `group:<group_id>`. `subject_user_id`: de quem o push fala (quem saiu atrasado, quem convidou ou quem pediu amizade). |
+| `packing_templates`, `event_required_items`, `event_required_checks`, `event_packing_items` (migration 020) | Listas modelo da pessoa; obrigatórios do evento; o que cada um marcou dos obrigatórios; itens pessoais no evento | Ver P16. Excluir a conta apaga as listas e as marcações da pessoa. |
 
 ### 5.1 Restrições
 - `alert_lead_minutes` entre 5 e 180. `response_timeout_minutes` entre 5 e `alert_lead_minutes`, para o timeout cair antes do início.
@@ -318,6 +319,7 @@ Prioridade normal. Só o convite (`event_invite`) tem botões: **Vou**, **Talvez
 | `friend_request` | `{nome} quer ser seu amigo` | `Aceite para convidar um ao outro para os encontros.` | `{ kind }`: aba Pedidos da tela Amigos (T12) |
 | `group_invite` | `{quem convidou} chamou você para um grupo` | `{nome do grupo}` | `{ kind, group_id }`: tela do grupo (T13) |
 | `emergency_view` | `{quem abriu} abriu seus dados de emergência` | `{título}` | `{ kind, event_id }`: Perfil → Dados de emergência. Um por quem abriu, por evento; vale até 2 h depois do fim. |
+| `required_added` | `Novo item obrigatório: {itens}` | `{título} · já está na sua lista do que levar` | `{ kind, event_id }`: lista do evento (P16) |
 
 ## 10. Autenticação, contas e privacidade
 
@@ -336,6 +338,7 @@ Prioridade normal. Só o convite (`event_invite`) tem botões: **Vou**, **Talvez
 | `groups` | membros ativos e convidados | só pelas funções |
 | `group_members` | a própria linha; todas as linhas do grupo para membros ativos | só pelas funções |
 | `storage.objects`, bucket `fotos` (migration 019) | leitura pela URL pública, com nome sorteado (o convite mostra a foto sem login); listar, só a própria pasta | gravar e apagar: em `pessoas/<id>/`, só a própria pessoa; em `grupos/<id>/`, owner e admin. Só JPEG, até 1 MB |
+| Listas do que levar (migration 020) | `packing_templates`, `event_packing_items` e `event_required_checks`: só a própria pessoa. `event_required_items`: quem está no evento; o convite (`get_invite`) também mostra. Escrita só por função (`save_packing_template`, `delete_packing_template`, `set_required_items`, `add_packing_items`, `remove_packing_items`, `set_packing_checked`) |
 | `friend_codes`, `group_invite_codes` | ninguém pelo cliente | só pelas funções |
 | `events` | organizador e participantes | só pelas funções |
 | `event_participants` | participantes do mesmo evento | só pelas funções |
@@ -406,6 +409,7 @@ O histórico de status e as participações passadas são mantidos, ligados ao p
 | T12 | Amigos | Abas "Amigos" e "Pedidos" (recebidos, com aceitar e recusar, e enviados, com cancelar). "Adicionar": sugestões de quem esteve comigo, buscar por e-mail e compartilhar meu link de amizade. |
 | T13 | Grupos | Lista dos meus grupos e convites. No grupo (`grupos/[id]`): membros com papéis, "Convidar amigos", link do grupo e "Trocar link" (owner e admin), renomear, foto do grupo (owner e admin), sair, e ações de owner e admin conforme R-22. Tocar num membro abre uma folha de opções (tornar ou tirar admin, passar a posse, remover). Quem só foi convidado vê Entrar e Recusar. O push `group_invite` abre esta tela. |
 | T14 | Link recebido | Link de amizade ("Adicionar {nome}") ou de grupo ("Entrar em {grupo}"), com a página web de fallback como no convite de evento. |
+| T15 | O que levar | Lista do evento (`lista/[evento]`): obrigatórios e meus itens, com marcar, acrescentar, usar uma lista e guardar como modelo. "Minhas listas" (`listas`) fica no Perfil. Ver P16. |
 
 Referência visual: o protótipo HTML do painel.
 
@@ -460,23 +464,23 @@ Referência visual: o protótipo HTML do painel.
   - Em B, se o link vale sempre ou só durante os eventos, e se pede uma confirmação ("Estou socorrendo esta pessoa") antes de mostrar os dados.
   - Por ser dado de saúde (LGPD art. 11), o aviso de consentimento precisa dizer que o QR fica fora do controle do app depois de impresso.
 
-- **P16 — Lista do que levar e itens obrigatórios.** Exemplo: pedal em que a pessoa vai de carro com a bike no rack e não pode esquecer capacete, sapatilha, GPS e a chave do rack. **Decidido:** as listas ficam no servidor (aparecem em qualquer aparelho), com cópia no celular para abrir sem sinal. Proposta em três partes:
+- **P16 — Lista do que levar e itens obrigatórios. Partes 1 e 2 feitas na migration 020 (dez/2026).** Exemplo: pedal em que a pessoa vai de carro com a bike no rack e não pode esquecer capacete, sapatilha, GPS e a chave do rack.
 
-  1. **Minha lista (pessoal).**
-     - Listas modelo reutilizáveis ("Pedal de estrada", "Trilha com o carro"). O app pode sugerir modelos prontos para a pessoa editar.
-     - No painel do evento, a pessoa escolhe uma ou mais listas e vai marcando. A marcação vale só para aquele evento; no próximo, começa zerada.
-     - Pode haver itens só daquele evento, sem mexer no modelo.
-     - O push de prontidão ("Como você está?") mostra o progresso, por exemplo "Lista: 3 de 7", e o toque abre a lista.
-     - Ao marcar "A caminho" com itens faltando, um aviso leve: "Faltam: sapatilha, GPS. Sair mesmo assim?". Não impede de sair.
-  2. **Itens obrigatórios (definidos pelo organizador).** O app não confere se a pessoa levou: é um compromisso declarado.
-     - No criar/editar evento, a seção "Itens obrigatórios" (capacete, luz traseira...).
-     - Padrão do grupo: o grupo guarda os seus obrigatórios, que vêm preenchidos ao criar um evento para ele e podem ser ajustados. *A decidir:* entra junto ou depois dos obrigatórios por evento.
-     - Ao tocar em "Vou", a pessoa vê "Para participar é obrigatório levar: ..." e confirma com "Vou levar, confirmar". A tela do convite (T7) mostra os itens antes dos botões.
-     - Nesses eventos, o botão "Vou" da notificação de convite abre o app, para a pessoa ver os itens antes de confirmar.
-     - Os obrigatórios entram sozinhos na minha lista do evento, marcados como obrigatórios e sem poder remover.
-     - Ao marcar "A caminho" com um obrigatório desmarcado, o aviso é mais forte: "Capacete é obrigatório neste pedal. Sair mesmo assim?".
-     - Item novo depois da confirmação: quem já confirmou recebe "Novo item obrigatório: ..." e o item entra na lista; a pessoa continua confirmada.
-  3. **Itens do grupo ("Eu levo").** Coisas que basta uma pessoa levar (bomba, kit de primeiros socorros, câmara reserva, cooler). Qualquer participante adiciona ao evento, alguém toca em "Eu levo" e o nome aparece ao lado. Evita três bombas e nenhum kit. Fica para depois das partes 1 e 2, se o grupo sentir falta.
+  1. **Minha lista (pessoal). Feito.** Só a própria pessoa vê a lista e o que marcou.
+     - **Listas modelo** em Perfil → "Minhas listas" (até 20, com até 60 itens). O app traz três modelos prontos para editar: Pedal de estrada, Trilha de bike e Bike no carro (`src/listaRegras.ts`).
+     - **No evento:** o painel mostra "3 de 7 separados" e abre a tela "O que levar" (`lista/[evento]`). Lá a pessoa usa uma ou mais listas, acrescenta itens só daquele evento (vários de uma vez, com vírgula), marca, tira e pode guardar o resultado como lista modelo. A marcação vale só para aquele evento.
+     - **Sem internet:** as 3 últimas listas abertas ficam no celular. Marcar funciona sem rede e vai depois; vale o último toque. Acrescentar e tirar exigem rede.
+     - **Push de prontidão:** leva o andamento, por exemplo "Lista: 3 de 7. Falta o obrigatório: Capacete.", calculado na hora do envio. O toque abre o painel, onde estão os status e a lista.
+     - **Ao marcar "A caminho"** (ou "Saí atrasado") com item faltando, o app avisa e oferece "Ver lista". Nunca impede de sair. O botão da notificação não abre o app, então não avisa: por isso o texto do push já diz o que falta.
+  2. **Itens obrigatórios (definidos pelo organizador). Feito.** O app não confere se a pessoa levou: é um compromisso declarado, e o servidor não bloqueia a confirmação.
+     - Seção "Itens obrigatórios" no Novo evento e na edição (até 20), com sugestões de um toque: o que o organizador já pediu em outros eventos e os mais comuns.
+     - O convite (push, link e painel) diz o que é obrigatório. Ao tocar em "Vou", a pessoa vê a lista e confirma com "Vou levar, confirmar".
+     - No push de convite desses eventos, o botão "Vou" abre o app (categoria `invite_required`). Quem está com uma versão antiga do app confirma direto, mas lê os itens no texto do push.
+     - Os obrigatórios entram sozinhos na lista de cada um e não podem ser tirados. Se a pessoa já tinha o item, ele vira obrigatório e mantém a marcação.
+     - Item novo depois da confirmação: quem está como confirmado ou "Talvez" recebe "Novo item obrigatório: ..." e continua confirmado.
+     - Só muda até o início do evento.
+     - **Pendente: padrão do grupo.** O grupo guardaria os seus obrigatórios, já preenchidos ao criar um evento para ele. As sugestões com o que o organizador já usou cobrem boa parte disso; decidir depois do uso.
+  3. **Itens do grupo ("Eu levo"). Pendente.** Coisas que basta uma pessoa levar (bomba, kit de primeiros socorros, câmara reserva, cooler). Qualquer participante adiciona ao evento, alguém toca em "Eu levo" e o nome aparece ao lado. Evita três bombas e nenhum kit. Fazer se o grupo sentir falta.
 
 - **P17 — Votações do grupo (rota e outras decisões). Feito na migration 013.** O organizador escolhe, por evento, como cada ponto fica decidido:
   - **Definido** (como hoje), o caminho simples e o padrão: o evento sem votação;
@@ -551,6 +555,16 @@ Referência visual: o protótipo HTML do painel.
     - Com o app morto, a pessoa fica em `on_the_way` sem nunca ter ficado `arrived`. A regra "esteve No ponto" não a cobriria, e ela continuaria só recebendo a pergunta. Alternativas: considerar também "saiu atrasado" ou "A caminho há mais de X horas", ou finalizar sozinho quando o evento encerrar e a pessoa estiver em `on_the_way` com a saída gravada.
   - **Servidor:** `readiness_source` ganha o valor `geofence`, para o painel mostrar "chegou (automático)". O aviso do grupo (9.1.2) funciona igual.
   - **Privacidade:** nenhuma coordenada da pessoa sai do celular, só a mudança de status. A política de privacidade e a tela de permissão precisam dizer isso.
+- **P20 — Impressão digital (bloqueio do app e entrada sem senha).** **Decidido (14/12/2026): não fazer agora.** O celular já tem bloqueio próprio, o app é aberto várias vezes no mesmo encontro, muitas vezes já na rua, e a pessoa só digita a senha no primeiro acesso. Volta à pauta se alguém do grupo pedir. São dois recursos diferentes:
+  1. **Bloqueio do app.** A conta continua conectada e o Ponto pede a digital para mostrar as telas. Sugestão:
+     - **Configuração no Perfil:** chave "Pedir digital ao abrir", com o texto "Usa a digital, o rosto ou o PIN deste celular". Vem **desligada**, vale só para este celular e só aparece se houver digital, rosto ou PIN cadastrado. Ligar e desligar pede a digital.
+     - **Quando pede:** logo abaixo da chave, a escolha "Ao abrir", "Depois de 5 minutos fora" (padrão) ou "Depois de 1 hora fora". Assim, ir ao mapa e voltar não pede de novo.
+     - **Se a digital falhar:** usa o PIN do celular. Em último caso, "Sair da conta" e entrar com a senha.
+     - **O que continua com o app bloqueado:** os avisos, os botões da notificação, a marcação automática (P19) e a fila offline.
+     - **Dados de emergência:** quem for socorrer não pode ficar preso no bloqueio. *A decidir:* deixar os dados de emergência dos participantes acessíveis na tela bloqueada ou aceitar o PIN como saída.
+     - **Como fazer:** `expo-local-authentication`, sem mudança no servidor. É um módulo nativo, então precisa de **APK novo**. Testar em aparelho real a passagem da digital para o PIN.
+     - **Limite:** protege a tela de quem pegar o celular desbloqueado. Não protege a conta de quem descobrir a senha.
+  2. **Entrar sem senha (passkey).** A digital substitui a senha, inclusive em celular novo. Depende do **domínio definitivo** (se ele mudar, as passkeys deixam de funcionar). Em dez/2026 o Supabase trata o recurso como experimental e não documenta o uso em React Native. Reavaliar depois do domínio; antes disso, o login com Google (10.1) resolve melhor o primeiro acesso.
 
 ## 15. Plano de testes
 

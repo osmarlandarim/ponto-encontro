@@ -4,13 +4,14 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
-import { CalendarClock, MapPin } from 'lucide-react-native';
+import { Backpack, CalendarClock, MapPin } from 'lucide-react-native';
 import { supabase } from '../../supabase';
 import { useSessao } from '../../sessao';
 import { guardarConvitePendente } from '../../convite';
 import { data, hora, mensagemDeErro } from '../../formato';
 import type { Rsvp } from '../../status';
 import { Aviso, Avatar, Botao, Cartao, Tela, Texto, Vazio } from '../../componentes/ui';
+import { confirmarObrigatorios } from '../../componentes/lista';
 import { esp, useCores } from '../../tema';
 
 interface Convite {
@@ -25,6 +26,7 @@ interface Convite {
   is_past: boolean;
   is_ended: boolean;
   my_rsvp: Rsvp | null;
+  required_items?: string[];   // obrigatório levar (P16)
 }
 
 export default function ConviteRecebido() {
@@ -55,6 +57,7 @@ export default function ConviteRecebido() {
   }, [codigo, logado]);
 
   async function responder(r: Rsvp) {
+    if (r === 'confirmed' && !(await confirmarObrigatorios(convite?.required_items ?? []))) return;
     setEnviando(r);
     setErro('');
     const { data: evento, error } = await supabase.rpc('join_event', { p_invite_code: codigo, p_rsvp: r });
@@ -88,6 +91,7 @@ export default function ConviteRecebido() {
               <Linha Icone={CalendarClock} texto={`${data(convite.starts_at)} às ${hora(convite.starts_at)}`} />
               {convite.location_name ? <Linha Icone={MapPin} texto={`Encontro: ${convite.location_name}`} /> : null}
               {convite.description ? <Texto suave>{convite.description}</Texto> : null}
+              {convite.required_items?.length ? <Linha Icone={Backpack} texto={`Obrigatório levar: ${convite.required_items.join(', ')}`} /> : null}
             </View>
           </Cartao>
 

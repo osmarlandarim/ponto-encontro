@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { Alert, Linking, Pressable, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import * as Notifications from 'expo-notifications';
-import { Bell, HeartPulse, KeyRound, LogOut } from 'lucide-react-native';
+import { Backpack, Bell, HeartPulse, KeyRound, LogOut } from 'lucide-react-native';
 import { supabase } from '../../supabase';
 import { useSessao } from '../../sessao';
 import { mensagemDeErro } from '../../formato';
@@ -181,6 +181,10 @@ export default function Perfil() {
       ) : null}
 
       {msg ? <Aviso texto={msg.texto} erro={msg.erro} /> : null}
+
+      <Secao>O que levar</Secao>
+      <Texto suave>Listas para usar nos encontros e não esquecer nada.</Texto>
+      <Botao titulo="Minhas listas" Icone={Backpack} tipo="secundario" onPress={() => router.push('/listas')} />
 
       <Secao>Emergência</Secao>
       <Texto suave>Contatos e dados de saúde que quem está com você no encontro pode ver se algo acontecer.</Texto>

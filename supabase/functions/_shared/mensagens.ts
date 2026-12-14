@@ -14,10 +14,11 @@ export type PushKind =
   | "poll_opened"
   | "poll_reminder"
   | "poll_result"
-  | "poll_tie";
+  | "poll_tie"
+  | "required_added";
 
-/** Dados das votações (migration 013), em push_deliveries.payload. */
-export interface DadosVotacao {
+/** Dados das votações (migration 013) e da lista do que levar (020), no payload. */
+export interface DadosExtras {
   poll_id?: string;
   title?: string;
   closes_at?: string;
@@ -26,6 +27,11 @@ export interface DadosVotacao {
   manual?: boolean;
   no_votes?: boolean;
   polls?: string[];     // event_invite: votações abertas do evento
+  required?: string[];  // event_invite: itens obrigatórios
+  items?: string[];     // required_added: os obrigatórios novos
+  list_done?: number;   // readiness: andamento da lista da pessoa
+  list_total?: number;
+  missing?: string[];   // readiness: obrigatórios ainda não marcados
 }
 
 /** Uma linha devolvida por claim_push_batch. */
@@ -45,7 +51,7 @@ export interface Entrega {
   group_name: string | null;
   subject_status?: string | null;           // status_update: o status de quem mudou
   counts?: Record<string, number> | null;   // status_update: confirmados por status
-  payload?: DadosVotacao | null;            // votações
+  payload?: DadosExtras | null;             // votações e lista do que levar
 }
 
 /** Mensagem no formato da API do Expo (sem o campo `to`). */
@@ -123,6 +129,22 @@ export function resumoDoGrupo(counts: Record<string, number> | null | undefined)
   return partes.join(", ");
 }
 
+/** "Capacete, Luz e Colete"; acima de 3, "Capacete, Luz, Colete e mais 2". */
+export function enumerar(itens: string[]): string {
+  if (itens.length <= 1) return itens[0] ?? "";
+  if (itens.length <= 3) return `${itens.slice(0, -1).join(", ")} e ${itens[itens.length - 1]}`;
+  return `${itens.slice(0, 3).join(", ")} e mais ${itens.length - 3}`;
+}
+
+/** " Lista: 3 de 7. Falta o obrigatório: Colete." (vazio se a pessoa não tem lista) */
+function andamentoDaLista(p: DadosExtras | null | undefined): string {
+  if (!p?.list_total) return "";
+  const falta = p.missing ?? [];
+  const obrigatorio = falta.length === 0 ? ""
+    : ` ${falta.length === 1 ? "Falta o obrigatório" : "Faltam os obrigatórios"}: ${enumerar(falta)}.`;
+  return ` Lista: ${p.list_done ?? 0} de ${p.list_total}.${obrigatorio}`;
+}
+
 /** Conteúdo do push de uma entrega. `agora` permite testar o texto pós-prazo. */
 export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
   const tz = e.timezone;
@@ -135,9 +157,9 @@ export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
       const noPrazo = e.timeout_at !== null && new Date(e.timeout_at) > agora;
       return {
         title: `${titulo} às ${hora(e.starts_at!, tz)}`,
-        body: noPrazo
+        body: (noPrazo
           ? `Como você está? Responda até ${hora(e.timeout_at!, tz)}.`
-          : "Como você está?",
+          : "Como você está?") + andamentoDaLista(e.payload),
         data: { kind: e.kind, event_id: e.event_id! },
         sound: "default",
         priority: "high",
@@ -177,14 +199,19 @@ export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
         data: { kind: e.kind, event_id: e.event_id! },
         sound: "default",
       };
-    case "event_invite":
+    case "event_invite": {
+      const obrigatorios = e.payload?.required ?? [];
       return {
         title: `${quem} convidou você`,
-        body: `${titulo}, ${dia(e.starts_at!, tz)} às ${hora(e.starts_at!, tz)}.${votacoesAbertas(e.payload?.polls)} Você vai?`,
-        data: { kind: e.kind, event_id: e.event_id! },
+        body: `${titulo}, ${dia(e.starts_at!, tz)} às ${hora(e.starts_at!, tz)}.${votacoesAbertas(e.payload?.polls)}${
+          obrigatorios.length ? ` Obrigatório levar: ${enumerar(obrigatorios)}.` : ""
+        } Você vai?`,
+        // required: o app troca o botão "Vou" por um que abre o app e mostra os itens
+        data: { kind: e.kind, event_id: e.event_id!, ...(obrigatorios.length ? { required: "1" } : {}) },
         sound: "default",
-        categoryId: "invite",           // botões Vou, Talvez e Não vou (app/src/notificacoes.ts)
+        categoryId: obrigatorios.length ? "invite_required" : "invite",   // botões Vou, Talvez e Não vou (app/src/notificacoes.ts)
       };
+    }
     case "friend_request":
       return {
         title: `${quem} quer ser seu amigo`,
@@ -207,6 +234,15 @@ export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
         sound: "default",
         priority: "high",
       };
+    case "required_added": {
+      const itens = e.payload?.items ?? [];
+      return {
+        title: `${itens.length > 1 ? "Novos itens obrigatórios" : "Novo item obrigatório"}: ${enumerar(itens)}`,
+        body: `${titulo} · já está na sua lista do que levar`,
+        data: { kind: e.kind, event_id: e.event_id! },
+        sound: "default",
+      };
+    }
     case "poll_opened":
     case "poll_reminder":
     case "poll_result":

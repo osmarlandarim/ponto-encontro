@@ -788,6 +788,105 @@ set role authenticated;
 select pg_temp.ok((select can_decide_polls((select v::uuid from ctx where k='e6'))), 'D, admin do grupo do evento, decide');
 reset role;
 
+-- ===== Lista do que levar e obrigatórios (migration 020) =====
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+insert into ctx select 'e10', (create_event('Pedal da lista', now()+interval '2 hours')).id;
+insert into ctx select 'code10', invite_code from events where id=(select v::uuid from ctx where k='e10');
+select set_required_items((select v::uuid from ctx where k='e10'), array[' Capacete ','luz  traseira','','capacete']);
+select pg_temp.ok((select array_agg(label order by position)=array['Capacete','luz traseira'] from event_required_items where event_id=(select v::uuid from ctx where k='e10')), 'obrigatórios limpos e sem repetir');
+select pg_temp.expect_err($$select set_required_items((select v::uuid from ctx where k='e10'), array[repeat('x',61)])$$, 'ERR_INVALID_ITEM');
+select pg_temp.expect_err($$select set_required_items((select v::uuid from ctx where k='e10'), (select array_agg('i'||g) from generate_series(1,21) g))$$, 'ERR_TOO_MANY_ITEMS');
+select pg_temp.expect_err($$insert into event_required_items (event_id,label,position) values ((select v::uuid from ctx where k='e10'),'x',1)$$, '%permission denied%');
+reset role;
+
+-- E não participa: vê os obrigatórios só pelo convite, e não mexe em nada
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000e',false);
+set role authenticated;
+select pg_temp.ok((select count(*)=0 from event_required_items where event_id=(select v::uuid from ctx where k='e10')), 'de fora não lê os obrigatórios');
+select pg_temp.ok((select required_items=array['Capacete','luz traseira'] from get_invite((select v from ctx where k='code10'))), 'convite mostra os obrigatórios');
+select pg_temp.expect_err($$select add_packing_items((select v::uuid from ctx where k='e10'), array['x'])$$, 'ERR_NOT_PARTICIPANT');
+select pg_temp.expect_err($$select set_required_items((select v::uuid from ctx where k='e10'), array['x'])$$, 'ERR_NOT_ORGANIZER');
+reset role;
+insert into ctx select 'r1', id::text from event_required_items where label='Capacete' and event_id=(select v::uuid from ctx where k='e10');
+set role authenticated;
+select pg_temp.ok((select not set_packing_checked((select v::uuid from ctx where k='r1'), true)), 'de fora não marca obrigatório');
+reset role;
+set role anon;
+select pg_temp.ok((select cardinality(required_items)=2 from get_invite((select v from ctx where k='code10'))), 'convite sem login também mostra');
+select pg_temp.expect_err($$select count(*) from event_packing_items$$, '%permission denied%');
+reset role;
+
+-- C confirma e monta a lista
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
+set role authenticated;
+select join_event((select v from ctx where k='code10'));
+select pg_temp.ok((select add_packing_items((select v::uuid from ctx where k='e10'), array['GPS','Sapatilha','CAPACETE','gps'])=2), 'entram só os novos');
+select pg_temp.ok((select add_packing_items((select v::uuid from ctx where k='e10'), array['gps','Bomba'])=1), 'repetido é ignorado');
+select pg_temp.ok((select set_packing_checked((select id from event_packing_items where label='GPS'), true)), 'marca item pessoal');
+select pg_temp.ok((select set_packing_checked((select v::uuid from ctx where k='r1'), true) and set_packing_checked((select v::uuid from ctx where k='r1'), true)), 'marca obrigatório, e repetir não dá erro');
+select pg_temp.ok((select not set_packing_checked(gen_random_uuid(), true)), 'item que não existe: false');
+select remove_packing_items((select array_agg(id) from event_packing_items where label='Bomba'));
+select pg_temp.ok((select count(*)=2 from event_packing_items), 'item tirado');
+select pg_temp.expect_err($$select set_required_items((select v::uuid from ctx where k='e10'), '{}')$$, 'ERR_NOT_ORGANIZER');
+insert into ctx select 'it1', id::text from event_packing_items where label='GPS';
+insert into ctx select 'tpl', save_packing_template(null, 'Estrada', array['Capacete','Óculos'])::text;
+select save_packing_template((select v::uuid from ctx where k='tpl'), 'Estrada 2', array['Capacete']);
+select pg_temp.ok((select name='Estrada 2' and items=array['Capacete'] from packing_templates), 'lista modelo alterada');
+select pg_temp.expect_err($$select save_packing_template(null, ' ', '{}')$$, 'ERR_INVALID_LIST_NAME');
+reset role;
+
+-- D não vê a lista nem as marcações de C, e não mexe nelas
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.ok((select count(*)=0 from event_packing_items) and (select count(*)=0 from event_required_checks) and (select count(*)=0 from packing_templates), 'lista dos outros é privada');
+select pg_temp.ok((select not set_packing_checked((select v::uuid from ctx where k='it1'), false)), 'não marca item de outro');
+select remove_packing_items(array[(select v::uuid from ctx where k='it1')]);
+select pg_temp.expect_err($$select save_packing_template((select v::uuid from ctx where k='tpl'), 'x', '{}')$$, 'ERR_LIST_NOT_FOUND');
+select delete_packing_template((select v::uuid from ctx where k='tpl'));
+-- Item novo que C já tinha, e marcado: vira obrigatório com a marcação; capacete segue marcado
+select set_required_items((select v::uuid from ctx where k='e10'), array['Capacete','gps','Colete']);
+reset role;
+select pg_temp.ok((select count(*)=1 from packing_templates where id=(select v::uuid from ctx where k='tpl')), 'lista de C continua');
+select pg_temp.ok((select array_agg(r.label order by r.position)=array['Capacete','gps'] from event_required_checks k join event_required_items r on r.id=k.item_id where k.user_id='00000000-0000-0000-0000-00000000000c'), 'marcações mantidas');
+select pg_temp.ok((select count(*)=1 from event_packing_items where label='Sapatilha') and (select count(*)=0 from event_packing_items where label='GPS'), 'item pessoal virou obrigatório');
+select pg_temp.ok((select array_agg(user_id::text)=array['00000000-0000-0000-0000-00000000000c'] from push_deliveries where kind='required_added' and event_id=(select v::uuid from ctx where k='e10')), 'só quem já confirmou é avisado');
+
+-- Textos calculados na hora do envio
+insert into device_tokens (user_id, token, platform) values ('00000000-0000-0000-0000-00000000000c','ExponentPushToken[lista00000]','android') on conflict do nothing;
+insert into push_deliveries (event_id, user_id, kind, dedupe_key) values ((select v::uuid from ctx where k='e10'), '00000000-0000-0000-0000-00000000000c', 'readiness', 'alert');
+update push_deliveries set state='skipped' where state='queued' and event_id is distinct from (select v::uuid from ctx where k='e10');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select set_required_items((select v::uuid from ctx where k='e10'), array['Capacete','Colete']);
+reset role;
+set role service_role;
+create temp table envio020 as select * from claim_push_batch(100);
+select pg_temp.ok((select payload='{"items":["Colete"]}'::jsonb from envio020 where kind='required_added'), 'aviso leva só o que ainda é obrigatório');
+select pg_temp.ok((select payload='{"list_done":1,"list_total":3,"missing":["Colete"]}'::jsonb from envio020 where kind='readiness'), 'prontidão leva o andamento da lista');
+reset role;
+
+-- Depois do início não muda mais; a marcação continua valendo
+update events set starts_at = now()-interval '1 minute' where id=(select v::uuid from ctx where k='e10');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.expect_err($$select set_required_items((select v::uuid from ctx where k='e10'), '{}')$$, 'ERR_EVENT_PAST');
+reset role;
+-- Evento apagado leva tudo
+delete from event_required_items where event_id=(select v::uuid from ctx where k='e10') and label='Capacete';
+select pg_temp.ok((select count(*)=0 from event_required_checks where item_id=(select v::uuid from ctx where k='r1')), 'sem o item, sem a marcação');
+
+-- A conta de A, apagada no fim deste arquivo, tem lista e marcação
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+set role authenticated;
+select save_packing_template(null, 'Da Ana', array['x']);
+insert into ctx select 'e11', (create_event('Pedal da Ana', now()+interval '2 days')).id;
+select set_required_items((select v::uuid from ctx where k='e11'), array['Capacete']);
+select set_packing_checked((select id from event_required_items where event_id=(select v::uuid from ctx where k='e11')), true);
+select add_packing_items((select v::uuid from ctx where k='e11'), array['GPS']);
+select pg_temp.ok((select count(*)=1 from event_required_checks) and (select count(*)=1 from event_packing_items), 'A tem lista');
+reset role;
+
 -- ===== Sair do grupo e desfazer amizade =====
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
 set role authenticated;
@@ -830,6 +929,7 @@ select pg_temp.ok((select count(*)=1 from group_members where role='owner' and u
 select pg_temp.ok((select count(*)=0 from group_members where user_id='00000000-0000-0000-0000-00000000000a'), 'A saiu do grupo');
 select pg_temp.ok((select count(*)=0 from friendships where '00000000-0000-0000-0000-00000000000a' in (requester_id, addressee_id)), 'amizades de A apagadas');
 select pg_temp.ok((select count(*)=0 from emergency_info where user_id='00000000-0000-0000-0000-00000000000a'), 'excluir a conta apaga os dados de emergência');
+select pg_temp.ok((select count(*)=0 from packing_templates where user_id='00000000-0000-0000-0000-00000000000a') and (select count(*)=0 from event_packing_items where user_id='00000000-0000-0000-0000-00000000000a') and (select count(*)=0 from event_required_checks where user_id='00000000-0000-0000-0000-00000000000a'), 'excluir a conta apaga as listas');
 select pg_temp.ok((select status='cancelled' from events where title='Pedal do grupo'), 'evento futuro de A cancelado');
 
 \echo TODOS OS TESTES PASSARAM

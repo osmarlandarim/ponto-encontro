@@ -12,16 +12,20 @@ import { ORDEM, type Escolhivel, type Prontidao, type Rsvp } from '../../status'
 import { Aviso, Botao, Campo, Cartao, ItemLista, Lista, Secao, Tela, Texto, Vazio } from '../../componentes/ui';
 import { compartilharConvite } from '../../convite';
 import { EscolhaStatus, SeloStatus } from '../../componentes/status';
+import { CartaoLista, confirmarObrigatorios, confirmarSaida } from '../../componentes/lista';
 import { Votacoes } from '../../componentes/votacoes';
+import { carregarLista, useLista } from '../../lista';
 import { esp, raio, useCores } from '../../tema';
 import {
   chegadaAutoLigada, depoisDoStatus, ligarChegadaAuto, temPermissaoSegundoPlano,
 } from '../../chegadaAutomatica';
 
 export default function Painel() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // confirmar=1: tocou em "Vou" na notificação de um evento com itens obrigatórios
+  const { id, confirmar } = useLocalSearchParams<{ id: string; confirmar?: string }>();
   const c = useCores();
   const eu = useMeuId();
+  const { itens: levar, recarregar: recarregarLista } = useLista(id, eu);
   const [lido, setEvento] = useState<Evento | null | undefined>(undefined);
   const [erro, setErro] = useState('');
   const [carregando, setCarregando] = useState(false);
@@ -77,7 +81,17 @@ export default function Painel() {
 
   const eu_ = evento?.event_participants.find((p) => p.user_id === eu);
 
+  // Veio do botão "Vou" da notificação: mostra os obrigatórios e confirma, uma vez
+  const podeConfirmar = confirmar === '1' && !!evento && !encerrado(evento) && !!eu_ && eu_.rsvp !== 'confirmed' && agora < Date.parse(evento.starts_at);
+  const jaPerguntou = useRef(false);
+  useEffect(() => {
+    if (!podeConfirmar || jaPerguntou.current) return;
+    jaPerguntou.current = true;
+    responderConvite('confirmed');
+  });
+
   async function escolherStatus(s: Escolhivel) {
+    if (s === 'on_the_way' && eu_?.readiness !== s && !(await confirmarSaida(id, levar ?? []))) return;
     await mandar(s);
   }
 
@@ -102,6 +116,10 @@ export default function Painel() {
 
   async function responderConvite(r: Rsvp) {
     if (!evento) return;
+    if (r === 'confirmed') {
+      const lista = levar ?? await carregarLista(id, eu).catch(() => []);
+      if (!(await confirmarObrigatorios(lista.filter((i) => i.obrigatorio).map((i) => i.label)))) return;
+    }
     setEnviando(true);
     const { error } = await supabase.rpc('set_rsvp', { p_event: evento.id, p_rsvp: r });
     setEnviando(false);
@@ -175,10 +193,11 @@ export default function Painel() {
   const depoisDoPrazo = agora >= new Date(evento.timeout_at).getTime();
   const saiuAtrasado = !fim && !!eu_ && depoisDoPrazo
     && !(eu_.rsvp === 'confirmed' && eu_.readiness && ['on_the_way', 'arrived', 'finished'].includes(eu_.readiness));
+  const obrigatorios = (levar ?? []).filter((i) => i.obrigatorio).map((i) => i.label);
   const janelaAberta = !fim && (agora >= new Date(evento.alert_at).getTime() || !!eu_?.readiness);
 
   return (
-    <Tela semTopo refreshControl={<RefreshControl refreshing={carregando} onRefresh={carregar} />}>
+    <Tela semTopo refreshControl={<RefreshControl refreshing={carregando} onRefresh={() => { carregar(); recarregarLista(); }} />}>
       <Stack.Screen
         options={{
           title: evento.title,
@@ -207,7 +226,9 @@ export default function Painel() {
         <Cartao>
           <View style={{ gap: esp[3] }}>
             <Texto>O prazo para responder passou. Se você ainda vai, avise o grupo para combinarem onde se encontrar.</Texto>
-            <Botao titulo="Saí atrasado" Icone={Navigation} largo onPress={() => mandar('on_the_way', { atrasado: true })} />
+            <Botao titulo="Saí atrasado" Icone={Navigation} largo onPress={async () => {
+              if (await confirmarSaida(id, levar ?? [])) mandar('on_the_way', { atrasado: true });
+            }} />
           </View>
         </Cartao>
       ) : null}
@@ -215,6 +236,7 @@ export default function Painel() {
       {!fim && eu_ && eu_.rsvp !== 'confirmed' && agora < inicio ? (
         <View style={{ gap: esp[3] }}>
           <Secao>{eu_.rsvp === 'invited' ? 'Você vai?' : 'Sua resposta'}</Secao>
+          {obrigatorios.length ? <Texto>{`Obrigatório levar: ${obrigatorios.join(', ')}`}</Texto> : null}
           <View style={{ flexDirection: 'row', gap: esp[2], flexWrap: 'wrap' }}>
             <Botao titulo="Vou" onPress={() => responderConvite('confirmed')} disabled={enviando} />
             <Botao titulo="Talvez" tipo={eu_.rsvp === 'maybe' ? 'principal' : 'secundario'} onPress={() => responderConvite('maybe')} disabled={enviando} />
@@ -234,6 +256,13 @@ export default function Painel() {
             ? <Finalizei participante={eu_} enviando={enviando}
                 onEnviar={(km) => mandar('finished', { km })} />
             : null}
+        </View>
+      ) : null}
+
+      {levar && eu_ && !fim && (eu_.rsvp === 'confirmed' || eu_.rsvp === 'maybe') ? (
+        <View style={{ gap: esp[3] }}>
+          <Secao>O que levar</Secao>
+          <CartaoLista evento={id} itens={levar} />
         </View>
       ) : null}
 

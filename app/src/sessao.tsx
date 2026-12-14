@@ -4,6 +4,7 @@ import { AppState } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { limparFila } from './fila';
 import { limparGuardados } from './guardados';
+import { limparListas } from './lista';
 import { marcarRecuperacao } from './recuperacao';
 import { sessaoGuardada, supabase } from './supabase';
 
@@ -28,6 +29,7 @@ export function ProvedorSessao({ children }: { children: ReactNode }) {
         marcarRecuperacao(false);
         limparFila().catch(() => undefined);
         limparGuardados();
+        limparListas();
       }
       setSessao(s);
     });
