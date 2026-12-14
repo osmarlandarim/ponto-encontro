@@ -1,9 +1,12 @@
 // Leitura de eventos e participantes (SPEC 7.3).
 import { comFila } from './filaRegras';
+import { encerrado, situacaoDe } from './fimRegras';
 import { itensDoEvento } from './fila';
 import { guardarEvento, guardarLista, lerGuardados } from './guardados';
 import { supabase } from './supabase';
-import type { Prontidao, Rsvp } from './status';
+import type { Prontidao, Rsvp, Situacao } from './status';
+
+export { encerrado };
 
 export interface Participante {
   user_id: string;
@@ -11,6 +14,9 @@ export interface Participante {
   readiness: Prontidao | null;
   readiness_updated_at: string | null;
   readiness_source?: 'user' | 'timeout' | 'system' | 'geofence';   // geofence: chegada/fim automáticos (P19)
+  stopped_at?: string | null;      // "Parei no caminho" (021)
+  stop_note?: string | null;
+  confirmed_by?: string | null;    // quem encerrou o evento disse que a pessoa chegou bem
   muted: boolean;
   distance_km: number | null;  // "Finalizei" com km             // silenciou os avisos do grupo deste evento
   profiles: { display_name: string; avatar_url: string | null } | null;
@@ -22,7 +28,9 @@ export interface Evento {
   title: string;
   description: string | null;
   starts_at: string;
-  ends_at: string;
+  ends_at: string;                 // prazo máximo (início + duração + 6 h): encerra sozinho
+  finished_at?: string | null;
+  finished_by?: string | null;     // nulo: encerrou sozinho
   alert_at: string;
   timeout_at: string;
   location_name: string | null;
@@ -37,10 +45,11 @@ export interface Evento {
   event_participants: Participante[];
 }
 
-const CAMPOS = `id, organizer_id, title, description, starts_at, ends_at, alert_at, timeout_at,
+const CAMPOS = `id, organizer_id, title, description, starts_at, ends_at, finished_at, finished_by, alert_at, timeout_at,
   location_name, latitude, longitude, status, invite_code, alert_lead_minutes, response_timeout_minutes,
   duration_minutes, end_mode,
-  event_participants(user_id, rsvp, readiness, readiness_updated_at, readiness_source, muted, distance_km, profiles(display_name, avatar_url))`;
+  event_participants(user_id, rsvp, readiness, readiness_updated_at, readiness_source,
+    stopped_at, stop_note, confirmed_by, muted, distance_km, profiles(display_name, avatar_url))`;
 
 /** Eventos de que participo, dos últimos 30 dias em diante, menos os que tirei da lista. */
 export async function listarEventos(eu: string): Promise<Evento[]> {
@@ -82,20 +91,17 @@ export function prazoPara(antecedenciaMin: number): number {
   return 45;
 }
 
-export function encerrado(e: Pick<Evento, 'status' | 'ends_at'>, agora = Date.now()): boolean {
-  return e.status !== 'scheduled' || new Date(e.ends_at).getTime() <= agora;
-}
-
 export function nomeDe(p: Participante): string {
   return p.profiles?.display_name ?? 'Participante';
 }
 
-/** Contagem por status entre os confirmados. */
-export function resumo(e: Evento): Partial<Record<Prontidao, number>> {
-  const r: Partial<Record<Prontidao, number>> = {};
+/** Contagem por situação entre os confirmados. */
+export function resumo(e: Evento, agora = Date.now()): Partial<Record<Situacao, number>> {
+  const r: Partial<Record<Situacao, number>> = {};
+  const fechado = encerrado(e, agora);
   for (const p of e.event_participants) {
-    if (p.rsvp !== 'confirmed' || !p.readiness) continue;
-    r[p.readiness] = (r[p.readiness] ?? 0) + 1;
+    const s = p.rsvp === 'confirmed' ? situacaoDe(p, fechado) : null;
+    if (s) r[s] = (r[s] ?? 0) + 1;
   }
   return r;
 }

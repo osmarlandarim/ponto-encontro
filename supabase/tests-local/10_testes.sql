@@ -172,7 +172,7 @@ set role authenticated;
 select pg_temp.expect_err($$select create_event('X', now()+interval '1 day', p_duration_minutes=>20)$$, 'ERR_INVALID_DURATION');
 insert into ctx select 'e4', (create_event('Rota do Barigui', now()+interval '1 day', p_duration_minutes=>480)).id;
 insert into ctx select 'code4', invite_code from events where title='Rota do Barigui';
-select pg_temp.ok((select ends_at = starts_at + interval '8 hours' from events where title='Rota do Barigui'), 'ends_at = início + 8h');
+select pg_temp.ok((select expected_end_at = starts_at + interval '8 hours' and ends_at = starts_at + interval '14 hours' from events where title='Rota do Barigui'), 'previsto = início + 8h; prazo máximo 6h depois');
 select pg_temp.expect_err($$select finish_event((select v::uuid from ctx where k='e4'))$$, 'ERR_EVENT_NOT_STARTED');
 select pg_temp.expect_err($$select depart_late((select v::uuid from ctx where k='e4'))$$, 'ERR_TOO_EARLY');
 reset role;
@@ -198,15 +198,15 @@ select pg_temp.ok((select count(*)=0 from push_deliveries where kind='readiness'
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
 set role authenticated;
 select pg_temp.expect_err($$select update_event((select v::uuid from ctx where k='e4'), '{"title":"Y"}')$$, 'ERR_EVENT_PAST');
-select pg_temp.expect_err($$select update_event((select v::uuid from ctx where k='e4'), '{"duration_minutes":360}')$$, 'ERR_INVALID_DURATION');
+select pg_temp.expect_err($$select update_event((select v::uuid from ctx where k='e4'), '{"duration_minutes":30}')$$, 'ERR_INVALID_DURATION');
 select update_event((select v::uuid from ctx where k='e4'), '{"duration_minutes":600}');
-select pg_temp.ok((select ends_at = starts_at + interval '10 hours' from events where title='Rota do Barigui'), 'organizador estendeu para 10h');
+select pg_temp.ok((select expected_end_at = starts_at + interval '10 hours' from events where title='Rota do Barigui'), 'organizador estendeu para 10h');
 select finish_event((select v::uuid from ctx where k='e4'));
 select finish_event((select v::uuid from ctx where k='e4'));   -- idempotente
 select pg_temp.ok((select status='finished' and finished_at is not null from events where title='Rota do Barigui'), 'evento encerrado pelo organizador');
 select pg_temp.expect_err($$select cancel_event((select v::uuid from ctx where k='e4'))$$, 'ERR_EVENT_ENDED');
 select pg_temp.expect_err($$select update_event((select v::uuid from ctx where k='e4'), '{"duration_minutes":700}')$$, 'ERR_EVENT_ENDED');
-select pg_temp.expect_err($$select set_readiness((select v::uuid from ctx where k='e4'),'on_the_way')$$, 'ERR_WINDOW_CLOSED');
+select pg_temp.expect_err($$select set_readiness((select v::uuid from ctx where k='e4'),'preparing')$$, 'ERR_WINDOW_CLOSED');
 reset role;
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
 set role authenticated;
@@ -218,26 +218,16 @@ select count(*) from claim_push_batch(100);
 reset role;
 select pg_temp.ok((select state='skipped' from push_deliveries where kind='late_departure' and subject_user_id='00000000-0000-0000-0000-00000000000c'), 'aviso descartado depois do encerramento');
 
--- ===== Encerramento manual (garantia de 24h) =====
+-- ===== end_mode: aceito dos apps antigos, sem efeito (021) =====
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
 set role authenticated;
 insert into ctx select 'e5', (create_event('Pedal sem hora', now()+interval '1 day', p_duration_minutes=>120, p_end_mode=>'manual')).id;
-select pg_temp.ok((select end_mode='manual' and ends_at = starts_at + interval '24 hours' from events where title='Pedal sem hora'), 'manual: encerra sozinho em 24h');
-select pg_temp.ok((select end_mode='auto' and ends_at = starts_at + interval '10 hours' from events where title='Rota do Barigui'), 'padrão continua automático');
-reset role;
-update events set starts_at = now() - interval '3 hours' where title='Pedal sem hora';
-select pg_temp.ok((select not private.event_ended(e) from events e where title='Pedal sem hora'), 'manual: 3h depois (duração 2h) ainda aberto');
-select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
-set role authenticated;
-select pg_temp.expect_err($$select update_event((select v::uuid from ctx where k='e5'), '{"end_mode":"auto"}')$$, 'ERR_INVALID_DURATION');
+select pg_temp.ok((select ends_at = starts_at + interval '8 hours' from events where title='Pedal sem hora'), 'manual: mesmo prazo máximo');
 select update_event((select v::uuid from ctx where k='e5'), '{"end_mode":"auto","duration_minutes":300}');
-select pg_temp.ok((select end_mode='auto' and ends_at = starts_at + interval '5 hours' from events where title='Pedal sem hora'), 'trocou para automático com 5h');
-select update_event((select v::uuid from ctx where k='e5'), '{"end_mode":"manual"}');
-select pg_temp.ok((select ends_at = starts_at + interval '24 hours' from events where title='Pedal sem hora'), 'voltou para manual');
-select pg_temp.ok((select end_mode='manual' and duration_minutes=300 from get_invite((select invite_code from events where title='Pedal sem hora'))), 'convite mostra o modo');
+select pg_temp.ok((select duration_minutes=300 from get_invite((select invite_code from events where title='Pedal sem hora'))), 'convite mostra a duração');
 reset role;
-update events set starts_at = now() - interval '25 hours' where title='Pedal sem hora';
-select pg_temp.ok((select private.event_ended(e) from events e where title='Pedal sem hora'), 'manual sem encerrar: fecha em 24h');
+update events set starts_at = now() - interval '12 hours' where title='Pedal sem hora';
+select pg_temp.ok((select private.event_ended(e) from events e where title='Pedal sem hora'), '6h depois do previsto: encerrado');
 
 -- ===== Concorrência / backoff =====
 update event_jobs set state='pending', run_at=now()-interval '1 min', attempts=0 where event_id=(select v::uuid from ctx where k='e2');
@@ -628,7 +618,7 @@ select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d'
 set role authenticated;
 select pg_temp.ok((select count(*)=0 from list_emergency_available((select v::uuid from ctx where k='e7'))), 'antes do alerta: fechado');
 reset role;
-update events set starts_at = now()-interval '7 hours' where id=(select v::uuid from ctx where k='e7');   -- terminou há 1 h
+update events set starts_at = now()-interval '13 hours' where id=(select v::uuid from ctx where k='e7');   -- terminou há 1 h
 set role authenticated;
 select pg_temp.ok((select count(*)=1 from list_emergency_available((select v::uuid from ctx where k='e7'))), '1 h depois do fim: aberto');
 reset role;
@@ -640,7 +630,7 @@ set role service_role;
 create temp table emerg as select * from claim_push_batch(100) where kind='emergency_view';
 reset role;
 select pg_temp.ok((select count(*)=2 and bool_and(subject_name is not null and event_title='Trilha') from emerg), 'aviso de emergência sai depois do fim do evento');
-update events set starts_at = now()-interval '9 hours' where id=(select v::uuid from ctx where k='e7');   -- terminou há 3 h
+update events set starts_at = now()-interval '15 hours' where id=(select v::uuid from ctx where k='e7');   -- terminou há 3 h
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
 set role authenticated;
 select pg_temp.ok((select count(*)=0 from list_emergency_available((select v::uuid from ctx where k='e7'))), '3 h depois do fim: fechado');
@@ -886,6 +876,159 @@ select set_packing_checked((select id from event_required_items where event_id=(
 select add_packing_items((select v::uuid from ctx where k='e11'), array['GPS']);
 select pg_temp.ok((select count(*)=1 from event_required_checks) and (select count(*)=1 from event_packing_items), 'A tem lista');
 reset role;
+
+-- ===== Fim do evento (021) =====
+-- A organiza com Edu (ee) e D; todos na rua. A previsão é 2 h depois do início.
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000000ee','e@x.com','{"full_name":"Edu"}');
+create function pg_temp.ev(p_k text) returns uuid language sql as $$ select v::uuid from ctx where k=p_k $$;
+grant execute on function pg_temp.ev(text) to authenticated;
+create function pg_temp.novo(p_k text) returns void language plpgsql as $$
+declare v uuid;
+begin
+  perform set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+  v := (create_event('Fim '||p_k, now()+interval '1 day', p_duration_minutes=>120)).id;
+  insert into ctx values (p_k, v);
+  insert into event_participants (event_id,user_id,rsvp) values (v,'00000000-0000-0000-0000-00000000000d','confirmed'),(v,'00000000-0000-0000-0000-0000000000ee','confirmed');
+  update events set starts_at = now() - interval '1 hour' where id = v;
+  update event_participants set readiness='arrived', readiness_source='user', readiness_updated_at=now()-interval '50 minutes' where event_id=v;
+end $$;
+update events set status='finished', finished_at=now() where status='scheduled' and starts_at<=now();   -- só os daqui
+delete from push_deliveries;
+insert into device_tokens (user_id, token, platform) values ('00000000-0000-0000-0000-0000000000ee','ExponentPushToken[eeeeeeeeee]','android');
+select pg_temp.novo('f1');
+
+-- previsão: pergunta uma vez a quem está na rua; estender pergunta de novo
+select run_event_closing();
+select pg_temp.ok((select count(*)=0 from push_deliveries where kind='finish_check'), 'antes do previsto: não pergunta');
+update events set starts_at = now() - interval '130 minutes' where id=pg_temp.ev('f1');
+select run_event_closing(); select run_event_closing();
+select pg_temp.ok((select count(*)=3 from push_deliveries where kind='finish_check') and (select status='scheduled' from events where id=pg_temp.ev('f1')), 'no previsto: pergunta uma vez e continua aberto');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.ok(set_readiness(pg_temp.ev('f1'),'finished'), 'D finaliza depois do previsto');
+reset role;
+set role service_role;
+create temp table perguntas as select * from claim_push_batch(100) where kind='finish_check';
+reset role;
+select pg_temp.ok((select count(*)=0 from perguntas where user_id='00000000-0000-0000-0000-00000000000d') and (select count(*)=1 from perguntas where user_id='00000000-0000-0000-0000-0000000000ee'), 'quem já finalizou não recebe a pergunta');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+set role authenticated;
+select update_event(pg_temp.ev('f1'), '{"duration_minutes":180}');
+reset role;
+update events set starts_at = now() - interval '185 minutes' where id=pg_temp.ev('f1');
+select run_event_closing();
+select pg_temp.ok((select count(*)=5 from push_deliveries where kind='finish_check'), 'estendeu: pergunta de novo, menos a D');
+
+-- "Parei no caminho"
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000ee',false);
+set role authenticated;
+select pg_temp.expect_err($$select stop_participation(pg_temp.ev('f1'), repeat('x',141))$$, 'ERR_INVALID_INPUT');
+select stop_participation(pg_temp.ev('f1'), '  pneu furou ');
+select stop_participation(pg_temp.ev('f1'), 'pneu furou, estou de carona');
+select pg_temp.ok((select stopped_at is not null and stop_note='pneu furou, estou de carona' and readiness='arrived' from event_participants where event_id=pg_temp.ev('f1') and user_id=auth.uid()), 'parou, com o recado trocado');
+select pg_temp.ok(not set_readiness(pg_temp.ev('f1'),'finished',null,true), 'a localização não troca "Parei" por "Finalizei"');
+reset role;
+select pg_temp.ok((select count(*)=2 and bool_and(payload->>'note'='pneu furou') from push_deliveries where kind='participant_stopped'), 'os outros dois avisados, uma vez');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000ee',false);
+set role authenticated;
+select pg_temp.ok(set_readiness(pg_temp.ev('f1'),'arrived'), 'voltou atrás: mesmo status desfaz o "Parei"');
+select pg_temp.ok((select stopped_at is null and stop_note is null from event_participants where event_id=pg_temp.ev('f1') and user_id=auth.uid()), 'sem marca nem recado');
+reset role;
+set role service_role;
+create temp table paradas as select * from claim_push_batch(100) where kind='participant_stopped';
+reset role;
+select pg_temp.ok((select count(*)=0 from paradas), 'voltou atrás antes do envio: aviso descartado');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000ee',false);
+set role authenticated;
+select stop_participation(pg_temp.ev('f1'));
+select pg_temp.expect_err($$select run_event_closing()$$, '%permission denied%');
+reset role;
+
+-- todos finalizaram ou pararam: encerra 30 min depois
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+set role authenticated;
+select set_readiness(pg_temp.ev('f1'),'finished', 12);
+select pg_temp.expect_err($$select stop_participation(pg_temp.ev('f1'))$$, 'ERR_INVALID_TRANSITION');
+reset role;
+select run_event_closing();
+select pg_temp.ok((select status='scheduled' from events where id=pg_temp.ev('f1')), 'folga de 30 min: ainda aberto');
+update event_participants set readiness_updated_at=now()-interval '31 minutes', stopped_at=stopped_at-interval '31 minutes' where event_id=pg_temp.ev('f1');
+select run_event_closing();
+select pg_temp.ok((select status='finished' and finished_at is not null and finished_by is null from events where id=pg_temp.ev('f1')), 'todos terminaram: encerrou sozinho');
+
+-- ninguém respondeu ou só "Não vou": não encerra antes do prazo máximo
+select pg_temp.novo('f2');
+update event_participants set readiness='cannot_go' where event_id=pg_temp.ev('f2');
+update event_participants set readiness='no_response' where event_id=pg_temp.ev('f2') and user_id='00000000-0000-0000-0000-00000000000d';
+select run_event_closing();
+select pg_temp.ok((select status='scheduled' from events where id=pg_temp.ev('f2')), 'sem nenhum "Finalizei": espera');
+-- quem não respondeu não segura; quem está se preparando segura
+update event_participants set readiness='finished' where event_id=pg_temp.ev('f2') and user_id='00000000-0000-0000-0000-00000000000a';
+update event_participants set readiness='preparing' where event_id=pg_temp.ev('f2') and user_id='00000000-0000-0000-0000-0000000000ee';
+select run_event_closing();
+select pg_temp.ok((select status='scheduled' from events where id=pg_temp.ev('f2')), '"Me preparando" segura o encerramento');
+update event_participants set readiness='cannot_go' where event_id=pg_temp.ev('f2') and user_id='00000000-0000-0000-0000-0000000000ee';
+select run_event_closing();
+select pg_temp.ok((select status='finished' from events where id=pg_temp.ev('f2')), 'quem não respondeu não segura');
+
+-- prazo máximo, e a volta que chega depois
+select pg_temp.novo('f3');
+update events set starts_at = now() - interval '9 hours' where id=pg_temp.ev('f3');
+update event_participants set readiness='preparing' where event_id=pg_temp.ev('f3') and user_id='00000000-0000-0000-0000-0000000000ee';
+select run_event_closing();
+select pg_temp.ok((select status='finished' and finished_at=ends_at and finished_at = starts_at + interval '8 hours' from events where id=pg_temp.ev('f3')), 'prazo máximo: encerrado na hora certa');
+select pg_temp.ok((select count(*)=3 from event_participants where event_id=pg_temp.ev('f3') and private.still_out(event_participants)), 'ninguém vira "Finalizei"');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000ee',false);
+set role authenticated;
+select pg_temp.expect_err($$select set_readiness(pg_temp.ev('f3'),'cannot_go')$$, 'ERR_WINDOW_CLOSED');
+select pg_temp.ok(set_readiness(pg_temp.ev('f3'),'on_the_way'), 'fila sem internet: a caminho');
+select pg_temp.ok(set_readiness(pg_temp.ev('f3'),'arrived',null,true), 'fila sem internet: no ponto');
+select pg_temp.ok(set_readiness(pg_temp.ev('f3'),'finished',null,true), 'fila sem internet: finalizou');
+select pg_temp.expect_err($$select set_readiness(pg_temp.ev('f3'),'arrived')$$, 'ERR_WINDOW_CLOSED');
+select pg_temp.ok(set_readiness(pg_temp.ev('f3'),'finished',20), 'corrige o km depois de encerrado');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select stop_participation(pg_temp.ev('f3'), 'cãibra');
+select pg_temp.ok((select stopped_at is not null from event_participants where event_id=pg_temp.ev('f3') and user_id=auth.uid()), 'parou: aceito depois de encerrado');
+reset role;
+update events set starts_at = starts_at - interval '24 hours', finished_at = finished_at - interval '24 hours' where id=pg_temp.ev('f3');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+set role authenticated;
+select pg_temp.expect_err($$select set_readiness(pg_temp.ev('f3'),'finished')$$, 'ERR_WINDOW_CLOSED');
+select pg_temp.expect_err($$select stop_participation(pg_temp.ev('f3'))$$, 'ERR_WINDOW_CLOSED');
+reset role;
+
+-- encerrar com gente na rua; quem esqueceu de marcar; admin do grupo
+select pg_temp.novo('f4');
+update event_participants set readiness='preparing' where event_id=pg_temp.ev('f4') and user_id='00000000-0000-0000-0000-00000000000d';
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.expect_err($$select finish_event(pg_temp.ev('f4'))$$, 'ERR_NOT_ORGANIZER');
+select pg_temp.ok(not set_readiness(pg_temp.ev('f4'),'finished',null,true), 'automático não finaliza quem só se preparava');
+reset role;
+insert into groups (id, name, owner_id) values ('00000000-0000-0000-0000-0000000000f4','Grupo fim','00000000-0000-0000-0000-00000000000a');
+insert into group_members (group_id,user_id,role,status,joined_at) values ('00000000-0000-0000-0000-0000000000f4','00000000-0000-0000-0000-00000000000a','owner','active',now()),('00000000-0000-0000-0000-0000000000f4','00000000-0000-0000-0000-00000000000d','admin','active',now()),('00000000-0000-0000-0000-0000000000f4','00000000-0000-0000-0000-0000000000ee','member','active',now());
+update events set group_id='00000000-0000-0000-0000-0000000000f4' where id=pg_temp.ev('f4');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000ee',false);
+set role authenticated;
+select pg_temp.expect_err($$select finish_event(pg_temp.ev('f4'))$$, 'ERR_NOT_ORGANIZER');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select finish_event(pg_temp.ev('f4'), array['00000000-0000-0000-0000-0000000000ee','00000000-0000-0000-0000-00000000000b']::uuid[]);
+select pg_temp.ok((select status='finished' and finished_by=auth.uid() from events where id=pg_temp.ev('f4')), 'admin do grupo encerra');
+select pg_temp.ok((select readiness='finished' and confirmed_by=auth.uid() and readiness_source='system' from event_participants where event_id=pg_temp.ev('f4') and user_id='00000000-0000-0000-0000-0000000000ee'), 'E confirmado por quem encerrou');
+select pg_temp.ok((select readiness='arrived' from event_participants where event_id=pg_temp.ev('f4') and user_id='00000000-0000-0000-0000-00000000000a'), 'A fica sem confirmação, não "Finalizei"');
+select pg_temp.ok(set_readiness(pg_temp.ev('f4'),'finished'), 'esqueceu de sair do "Me preparando": finaliza direto');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000ee',false);
+set role authenticated;
+select pg_temp.ok(set_readiness(pg_temp.ev('f4'),'finished'), 'a própria pessoa confirma por cima');
+select pg_temp.ok((select confirmed_by is null from event_participants where event_id=pg_temp.ev('f4') and user_id=auth.uid()), 'passa a valer a marcação dela');
+reset role;
+
+delete from groups where id='00000000-0000-0000-0000-0000000000f4';
 
 -- ===== Sair do grupo e desfazer amizade =====
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);

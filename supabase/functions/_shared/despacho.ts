@@ -12,6 +12,7 @@ export interface EntregaEnviada { id: string; tickets: TicketGravado[]; sent_at:
 export interface Banco {
   claimDueJobs(limite: number): Promise<Job[]>;
   runPollTasks(): Promise<number>;
+  runEventClosing(): Promise<number>;
   runAlert(eventId: string): Promise<number>;
   applyTimeout(eventId: string): Promise<number>;
   finishJob(eventId: string, kind: Job["kind"], erro: string | null): Promise<void>;
@@ -138,6 +139,13 @@ export async function despachar(
   } catch (e) {
     log("votacoes_erro", { erro: msgErro(e) });
   }
+  // Fim do evento: encerra os terminados e pergunta "Já finalizou?" no término previsto
+  let encerramentos = 0;
+  try {
+    encerramentos = await banco.runEventClosing();
+  } catch (e) {
+    log("encerramento_erro", { erro: msgErro(e) });
+  }
   const push = { lotes: 0, entregas: 0, enviadas: 0, falhas: 0, tokens_desativados: 0 };
   while (Date.now() - inicio < prazoMs) {
     const lote = await banco.claimPushBatch(100);
@@ -149,7 +157,7 @@ export async function despachar(
     push.falhas += r.falhas;
     push.tokens_desativados += r.tokens_desativados;
   }
-  return { jobs, votacoes, push, ms: Date.now() - inicio };
+  return { jobs, votacoes, encerramentos, push, ms: Date.now() - inicio };
 }
 
 // ---------------------------------------------------------------------------

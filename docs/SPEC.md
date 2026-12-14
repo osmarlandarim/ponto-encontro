@@ -2,6 +2,8 @@
 
 > Versão 0.3 · 10/12/2026 · Fonte: `RESUMO-PONTO.md` e migrations `001` a `004`
 >
+> **Fim do evento (14/12/2026, migration `021_fim_do_evento.sql`):** a duração virou previsão, e o evento encerra quando todos finalizam, quando alguém encerra ou no prazo máximo (R-17 e P11).
+>
 > **Mudanças desde a 0.2:** amigos, grupos compartilhados e convite de evento por grupo ou por amigos entram no MVP (migration `004_amigos_e_grupos.sql`, decisão P13). Novas seções 4.4, 4.5 e 7.1.1 a 7.1.3; seções 2, 3, 5, 6, 9, 10 e 12 atualizadas.
 >
 > **Mudanças da 0.2:** as seções 5, 7, 8 e 10 descrevem o banco depois das migrations `001` a `003`. As dúvidas P1 a P7 e P9 a P12 foram decididas (seção 14). Falta só a P8.
@@ -45,10 +47,13 @@ Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2)
 | Grupo | Conjunto salvo de pessoas, visto por todos os membros. Papéis: dono (`owner`), administrador (`admin`) e membro (`member`). |
 | `alert_at` | `starts_at - alert_lead_minutes`. Momento do push de prontidão. Gravado na tabela e recalculado por trigger. |
 | `timeout_at` | `alert_at + response_timeout_minutes`. Prazo para responder ao alerta. Gravado na tabela e recalculado por trigger. |
-| Duração estimada | `duration_minutes`, definida pelo organizador (padrão 6 h, de 30 min a 24 h). Exemplo: Rota do Barigui, 8 h. |
-| Modo de encerramento | `end_mode`, escolhido ao criar o evento. **Automático** (`auto`, padrão): encerra sozinho quando a duração estimada acaba. **Manual** (`manual`): o organizador encerra; se esquecer, encerra sozinho 24 h depois do início. |
-| `ends_at` | Encerramento automático: `starts_at + duration_minutes` no modo automático, `starts_at + 24 h` no manual. Gravado na tabela e recalculado por trigger. |
-| Evento encerrado | O organizador tocou em "Encerrar evento" (`status = finished`) ou chegou `ends_at`, o que vier primeiro. |
+| Duração prevista | `duration_minutes`, definida pelo organizador (padrão 6 h, de 30 min a 24 h). É só uma previsão: não encerra o evento. Exemplo: Rota do Barigui, 8 h. |
+| Término previsto | `expected_end_at = starts_at + duration_minutes`, recalculado por trigger. Nessa hora, quem ainda está na rua recebe "Já finalizou?" (9.1.3). |
+| `ends_at` | Prazo máximo: 6 h depois do término previsto. Gravado na tabela e recalculado por trigger. |
+| Na rua | Confirmado em `preparing`, `on_the_way` ou `arrived`, sem ter marcado "Parei no caminho". Segura o encerramento. "Não vou" e quem nunca respondeu não seguram. |
+| Parou no caminho | `stopped_at` preenchido: a pessoa saiu, teve um problema e encerrou a própria participação. |
+| Sem confirmação | Quem ainda estava na rua quando o evento encerrou. É calculado no app; o banco guarda o último status. |
+| Evento encerrado | O que vier primeiro: todos terminaram, alguém encerrou ou chegou `ends_at` (R-17). O worker grava `status = finished` e `finished_at`. |
 | Janela de prontidão | De `alert_at` até o evento encerrar. Quem já tem um status pode alterá-lo mesmo antes de `alert_at` (por exemplo, se o horário for adiado). |
 
 ## 4. Estados e transições
@@ -72,22 +77,22 @@ Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2)
 Regras:
 - **R-ST1** `pending` e `no_response` só são gravados pelo sistema. O usuário nunca escolhe esses dois.
 - **R-ST2** O usuário pode ir para qualquer status de usuário (`preparing`, `on_the_way`, `arrived`, `cannot_go`), inclusive voltar uma etapa, para corrigir um toque errado.
-- **R-ST3** `finished` só vale a partir de `on_the_way`, `arrived` ou do próprio `finished`. Grava `finished_at = now()` e, se informado, `distance_km` (0 < km ≤ 500, arredondado para uma casa decimal). Reenviar `finished` com km corrige a distância. Sair de `finished` apaga `finished_at` e `distance_km`.
+- **R-ST3** `finished` só vale a partir de `on_the_way`, `arrived`, do próprio `finished` ou, depois do início, de `preparing` (quem esqueceu de marcar que saiu). Grava `finished_at = now()` e, se informado, `distance_km` (0 < km ≤ 500, arredondado para uma casa decimal). Reenviar `finished` com km corrige a distância. Sair de `finished` apaga `finished_at` e `distance_km`.
 - **R-ST4** Quem está em `no_response` e responde depois sai do estado ausente normalmente (origem `user`).
 - **R-ST5** Toda mudança de RSVP ou de prontidão grava uma linha em `event_status_log` (seção 5). Essa tabela só aceita inserção.
+- **R-ST6** "Parei no caminho" não é um valor de `readiness`, e sim uma marca (`stopped_at`, com recado opcional em `stop_note`), porque os apps antigos quebrariam ao ler um status desconhecido. Vale a partir de `on_the_way`, `arrived` ou, depois do início, de `preparing`. Escolher qualquer status na mão desfaz a marca; a marcação automática (P19) não desfaz nem finaliza quem parou.
 
 ### 4.3 Status do evento
 ```
 scheduled ──(organizador, antes de encerrar)──► cancelled
     │
-    └──(organizador, depois de starts_at)──► finished
+    └──(depois de starts_at: todos terminaram, alguém encerrou ou chegou ends_at)──► finished
 ```
 
-- `cancelled` grava `cancelled_at`; `finished` grava `finished_at`.
-- Se ninguém encerrar, o evento é considerado encerrado em `ends_at` (calculado, sem mudar o `status`): ao fim da duração estimada no modo automático, ou 24 h depois do início no modo manual.
-- Nos dois modos o organizador pode encerrar antes, com "Encerrar evento".
+- `cancelled` grava `cancelled_at`; `finished` grava `finished_at` e, se alguém encerrou, `finished_by`.
+- O worker encerra sozinho (`run_event_closing`, a cada minuto). Se ele atrasar, o evento já conta como encerrado a partir de `ends_at`.
 - O enum `event_status` também tem `in_progress`, que veio da `001`, mas uma restrição na tabela não aceita esse valor.
-- Depois de encerrado: ninguém muda status nem RSVP, ninguém manda aviso, e o painel fica só para leitura.
+- Depois de encerrado: ninguém muda RSVP nem manda aviso, e o painel fica só para leitura. A exceção é quem ficou "Sem confirmação", que ainda pode marcar "Finalizei" ou "Parei no caminho" por 24 h.
 
 ### 4.4 Amizade
 ```
@@ -124,8 +129,8 @@ Todo horário em `timestamptz` (UTC). Todo id em `uuid`, exceto `event_status_lo
 | `group_invite_codes` | `group_id`, `code` (22 caracteres base62), `created_at` | Código do link do grupo. Ninguém lê pelo cliente; owner e admin pegam por função. |
 | `external_connections`, `external_connection_tokens` | — | Strava. Sem uso no MVP. |
 | `device_tokens` | `id`, `user_id`, `token` (único), `platform` (`ios` \| `android`), `active`, `last_seen`, `created_at` | Tokens do Expo Push. Escrita só por `register_push_token` e `unregister_push_token`. |
-| `events` | `id`, `organizer_id`, `group_id?`, `title`, `description?`, `starts_at`, `location_name?`, `latitude?`, `longitude?`, `alert_lead_minutes` (30), `response_timeout_minutes` (15), `timeout_policy` (`mark_absent` \| `remove_from_count`), `duration_minutes` (360), `end_mode` (`auto` \| `manual`, padrão `auto`), `alert_at`, `timeout_at`, `ends_at`, `status` (`scheduled` \| `cancelled` \| `finished`), `cancelled_at`, `finished_at`, `invite_code`, `created_at`, `updated_at` | `invite_code`: 22 caracteres base62 (cerca de 131 bits), gerado por `gen_invite_code()`. |
-| `event_participants` | `event_id`, `user_id`, `rsvp`, `readiness?`, `readiness_source`, `readiness_updated_at`, `arrived_at`, `finished_at`, `distance_km` (`numeric(4,1)`), `joined_via` (`organizer` \| `link` \| `invite`), `created_at` | PK `(event_id, user_id)`. `readiness` é nulo até o alerta. |
+| `events` | `id`, `organizer_id`, `group_id?`, `title`, `description?`, `starts_at`, `location_name?`, `latitude?`, `longitude?`, `alert_lead_minutes` (30), `response_timeout_minutes` (15), `timeout_policy` (`mark_absent` \| `remove_from_count`), `duration_minutes` (360), `end_mode` (sem efeito desde a 021; fica por causa dos apps antigos), `alert_at`, `timeout_at`, `expected_end_at`, `ends_at`, `status` (`scheduled` \| `cancelled` \| `finished`), `cancelled_at`, `finished_at`, `finished_by?` (nulo: encerrou sozinho), `finish_asked_for?` (previsão em que o "Já finalizou?" já saiu), `invite_code`, `created_at`, `updated_at` | `invite_code`: 22 caracteres base62 (cerca de 131 bits), gerado por `gen_invite_code()`. |
+| `event_participants` | `event_id`, `user_id`, `rsvp`, `readiness?`, `readiness_source`, `readiness_updated_at`, `arrived_at`, `finished_at`, `distance_km` (`numeric(4,1)`), `stopped_at?`, `stop_note?` (até 140 caracteres), `confirmed_by?` (quem encerrou e disse que a pessoa chegou bem), `joined_via` (`organizer` \| `link` \| `invite`), `created_at` | PK `(event_id, user_id)`. `readiness` é nulo até o alerta. `confirmed_by` e `events.finished_by` não têm FK de propósito: uma segunda ligação com `profiles` tornaria ambíguo o join que o app faz. Excluir a conta apaga o `stop_note`. |
 | `event_status_log` | `id`, `event_id`, `user_id`, `kind` (`rsvp` \| `readiness`), `from_rsvp`, `to_rsvp`, `from_status`, `to_status`, `source` (`user` \| `timeout` \| `system`), `created_at` | Só inserção: um trigger recusa UPDATE (`ERR_IMMUTABLE`). Linhas `rsvp` preenchem só os campos de RSVP; linhas `readiness`, só os de status. |
 | `event_jobs` | `event_id`, `kind` (`alert` \| `timeout`), `run_at`, `state` (`pending` \| `running` \| `done` \| `cancelled` \| `failed`), `attempts`, `last_error`, `locked_at`, `executed_at` | PK `(event_id, kind)`: uma linha por tipo de job. Reagendar muda a linha em vez de criar outra. |
 | `push_deliveries` | `id`, `event_id?`, `group_id?`, `user_id` (destinatário), `kind` (`readiness` \| `event_cancelled` \| `event_rescheduled` \| `late_departure` \| `event_invite` \| `friend_request` \| `group_invite`), `dedupe_key`, `subject_user_id?`, `state` (`queued` \| `sending` \| `sent` \| `failed` \| `skipped`), `attempts`, `not_before`, `locked_at`, `tickets` (jsonb), `last_error`, `created_at`, `sent_at`, `receipts_checked_at` | Fila e registro de pushes. Único em `(event_id, user_id, kind, dedupe_key)` com `nulls not distinct`, o que impede push duplicado também sem evento. `event_id` é nulo em `friend_request` e `group_invite`. `dedupe_key`: `alert`, `cancel`, `invite`, o epoch do novo horário, `late:<user_id>`, `friend:<user_id>` ou `group:<group_id>`. `subject_user_id`: de quem o push fala (quem saiu atrasado, quem convidou ou quem pediu amizade). |
@@ -134,7 +139,7 @@ Todo horário em `timestamptz` (UTC). Todo id em `uuid`, exceto `event_status_lo
 ### 5.1 Restrições
 - `alert_lead_minutes` entre 5 e 180. `response_timeout_minutes` entre 5 e `alert_lead_minutes`, para o timeout cair antes do início.
 - `starts_at` ao criar, ou ao mudar o horário: pelo menos 10 minutos no futuro (checado nas funções).
-- `duration_minutes` entre 30 e 1440 (30 min a 24 h). No modo manual ela é só uma estimativa para exibir. Ao mudar a duração ou o modo, o novo `ends_at` precisa estar no futuro.
+- `duration_minutes` entre 30 e 1440 (30 min a 24 h). Ao mudar a duração, o novo `ends_at` precisa estar no futuro.
 - Título com 1 a 80 caracteres; descrição com até 1000.
 - `latitude` e `longitude`: as duas preenchidas ou as duas nulas, dentro das faixas válidas.
 - As restrições de `events` e de `profiles.display_name` foram criadas como `NOT VALID`: valem para linhas novas e alteradas, não para as antigas.
@@ -155,17 +160,19 @@ Todo horário em `timestamptz` (UTC). Todo id em `uuid`, exceto `event_status_lo
 | R-10 | `apply_timeout(event_id)` e `run_alert(event_id)` são idempotentes: chamar duas vezes não gera histórico duplicado nem muda outros status. |
 | R-11 | `mark_absent`: `no_response` continua no total ("5 de 8 a caminho, 2 sem resposta"). `remove_from_count`: `no_response` sai do total ("5 de 6 a caminho") e aparece numa seção separada, "Fora da contagem". Quem responde depois do timeout volta para a contagem. |
 | R-12 | Cancelar o evento cancela os jobs `pending` e `failed`, descarta os pushes ainda na fila e envia um push de cancelamento a quem confirmou, marcou "talvez" ou ainda não respondeu o convite (exceto o organizador). |
-| R-13 | Quem não toca em "Finalizei" continua no último status. Nenhum job mexe nisso. |
+| R-13 | Quem não toca em "Finalizei" continua no último status, mesmo depois de o evento encerrar: o painel mostra "Sem confirmação". Só muda se quem encerra disser que a pessoa chegou bem (R-17). |
 | R-14 | `maybe` não recebe o alerta de prontidão e aparece no painel em seção própria. |
 | R-15 | Horários aparecem no fuso do perfil de quem está vendo. O horário do evento é guardado em UTC. |
 | R-16 | Mudar `starts_at` envia o push "mudança de horário" a confirmados, "talvez" e convidados sem resposta (exceto o organizador). Se o horário mudar de novo antes do envio, só o aviso mais recente vai. |
-| R-17 | **Fim do evento.** O status de prontidão pode ser alterado até o evento encerrar: quando o organizador toca em "Encerrar evento" (só depois de `starts_at`) ou em `ends_at`, o que vier primeiro. No modo automático, `ends_at` é o fim da duração estimada; no manual, 24 h depois do início. Durante o pedal, o organizador pode estender a duração ou trocar o modo. Depois disso o painel fica só para leitura. |
+| R-17 | **Fim do evento.** Encerra no que vier primeiro: (1) ninguém mais está na rua: 30 min depois da última marcação de "Finalizei" ou "Parei no caminho", para dar tempo de corrigir; (2) o organizador ou, em evento de grupo, o dono e os admins do grupo que estão no evento tocam em "Encerrar evento" (só depois de `starts_at`); (3) `ends_at`, 6 h depois do término previsto. **Encerrar não finaliza ninguém:** quem ainda estava na rua fica "Sem confirmação". Quem encerra pode ligar a chave de cada pessoa que sabe que chegou bem; ela passa a `finished` (origem `system`) e aparece como "confirmado por {nome}". Durante o evento, o organizador pode adiar a previsão. |
 | R-18 | **Saí atrasado.** Depois de `timeout_at` e até o evento encerrar, qualquer participante (confirmado, talvez, recusado ou sem resposta) pode avisar que saiu para encontrar o grupo: o botão "Saí atrasado" (`depart_late`) confirma a pessoa, marca "A caminho" e gera um push para os outros confirmados, exceto quem marcou "Não vou" (seção 9.1.1). O mesmo aviso sai quando quem respondeu depois do prazo marca "A caminho" pela sheet de status. No máximo um aviso por pessoa por evento. O aviso é descartado se o evento for cancelado ou encerrar antes do envio. |
 | R-19 | **Convidar para o evento.** Só o organizador, antes de `starts_at`. Pode escolher um grupo de que é membro ativo (entram todos os membros ativos) e/ou pessoas avulsas, que precisam ser amigas dele ou membros do grupo escolhido. Cada convidado entra com `rsvp = invited` e `joined_via = invite` e recebe um push. Quem já participa (inclusive quem recusou) é ignorado. O primeiro grupo usado fica em `events.group_id`. O link de convite continua valendo para quem não está na lista. |
 | R-20 | O push de convite é descartado se a pessoa responder antes do envio, se o evento for cancelado ou se começar. |
 | R-21 | **Pedido de amizade.** No máximo 50 pedidos pendentes enviados por pessoa. Um push por par, mesmo se o pedido for cancelado e feito de novo. O push é descartado se o pedido for respondido antes do envio. |
 | R-22 | **Papéis no grupo.** Owner: renomeia, apaga o grupo, define admins e passa a posse (vira admin). Admin: convida amigos, gera e troca o link do grupo, renomeia, troca a foto e remove membros comuns. Membro: usa o grupo para convidar a eventos que organiza e pode sair. O owner só sai depois de passar a posse ou apagar o grupo. |
 | R-23 | Apagar um grupo não apaga os eventos dele: `events.group_id` fica nulo. |
+| R-24 | **Parei no caminho.** Quem saiu e teve um problema encerra a própria participação, com recado opcional, e deixa de segurar o fim do evento. Os outros confirmados (menos quem marcou "Não vou") recebem um push, uma vez por pessoa (9.1.3). A volta para casa não vira "Finalizei" sozinha. |
+| R-25 | **Marcar depois do fim.** Por 24 h depois de encerrado, quem ficou "Sem confirmação" ainda marca "Finalizei" ou "Parei no caminho": pelo botão, pela localização ou pelo que estava guardado sem internet. Quem foi confirmado por outra pessoa pode trocar pela própria marcação. Não gera push. |
 
 ## 7. API (funções Postgres chamadas por RPC no Supabase)
 
@@ -178,13 +185,14 @@ Erros comuns a todas as funções do app: `ERR_NOT_AUTHENTICATED`, `ERR_ACCOUNT_
 | Função | Quem chama | O que faz | Erros |
 |---|---|---|---|
 | `create_event(p_title, p_starts_at, p_location_name?, p_latitude?, p_longitude?, p_alert_lead_minutes = 30, p_response_timeout_minutes = 15, p_timeout_policy = 'mark_absent', p_description?, p_duration_minutes = 360, p_end_mode = 'auto')` → `events` | `authenticated` | Cria o evento; os triggers incluem o organizador e os 2 jobs. | `ERR_INVALID_TITLE`, `ERR_INVALID_TIME`, `ERR_INVALID_WINDOW`, `ERR_INVALID_LOCATION`, `ERR_INVALID_DURATION` |
-| `update_event(p_event, p_patch jsonb)` → `events` | organizador | `p_patch` traz só os campos a mudar: `title`, `description`, `starts_at`, `location_name`, `latitude`, `longitude`, `alert_lead_minutes`, `response_timeout_minutes`, `timeout_policy`, `duration_minutes`, `end_mode`. `null` explícito limpa `description`, `location_name`, `latitude` e `longitude`. Depois de `starts_at`, só `duration_minutes` e `end_mode` podem mudar (estender o pedal ou trocar o modo). Reagenda os jobs (R-05) e avisa mudança de horário (R-16). | `ERR_INVALID_FIELD`, `ERR_NOT_ORGANIZER`, `ERR_EVENT_CANCELLED`, `ERR_EVENT_ENDED`, `ERR_EVENT_PAST`, mais os de `create_event` |
+| `update_event(p_event, p_patch jsonb)` → `events` | organizador | `p_patch` traz só os campos a mudar: `title`, `description`, `starts_at`, `location_name`, `latitude`, `longitude`, `alert_lead_minutes`, `response_timeout_minutes`, `timeout_policy`, `duration_minutes` (`end_mode` é aceito e ignorado). `null` explícito limpa `description`, `location_name`, `latitude` e `longitude`. Depois de `starts_at`, só `duration_minutes` pode mudar (adiar a previsão). Reagenda os jobs (R-05) e avisa mudança de horário (R-16). | `ERR_INVALID_FIELD`, `ERR_NOT_ORGANIZER`, `ERR_EVENT_CANCELLED`, `ERR_EVENT_ENDED`, `ERR_EVENT_PAST`, mais os de `create_event` |
 | `cancel_event(p_event)` | organizador | R-12. Idempotente. Não cancela evento encerrado. | `ERR_NOT_ORGANIZER`, `ERR_EVENT_ENDED` |
-| `finish_event(p_event)` | organizador | Encerra o evento antes de `ends_at` (R-17). Idempotente. | `ERR_NOT_ORGANIZER`, `ERR_EVENT_CANCELLED`, `ERR_EVENT_NOT_STARTED` |
-| `get_invite(p_invite_code)` → linha | `anon` e `authenticated` | Título, descrição, horário, local, nome e foto do organizador, `is_cancelled`, `is_past` (já começou), `is_ended`, `ends_at` (horário de encerramento real ou automático), `end_mode` e `duration_minutes`. Não expõe os participantes. `event_id` e `my_rsvp` só vêm preenchidos para quem já participa. | `ERR_INVITE_NOT_FOUND` |
+| `finish_event(p_event, p_arrived uuid[] = '{}')` | organizador; dono ou admin do grupo que está no evento | R-17. `p_arrived`: de quem ele sabe que chegou bem. Idempotente. | `ERR_NOT_ORGANIZER`, `ERR_EVENT_CANCELLED`, `ERR_EVENT_NOT_STARTED` |
+| `stop_participation(p_event, p_note?)` | participante | "Parei no caminho" (R-24). Chamar de novo só troca o recado. | `ERR_NOT_PARTICIPANT`, `ERR_NOT_CONFIRMED`, `ERR_EVENT_CANCELLED`, `ERR_WINDOW_CLOSED`, `ERR_INVALID_TRANSITION`, `ERR_INVALID_INPUT` (recado com mais de 140) |
+| `get_invite(p_invite_code)` → linha | `anon` e `authenticated` | Título, descrição, horário, local, nome e foto do organizador, `is_cancelled`, `is_past` (já começou), `is_ended`, `ends_at` (quando encerrou ou o prazo máximo), `end_mode` (sem efeito) e `duration_minutes`. Não expõe os participantes. `event_id` e `my_rsvp` só vêm preenchidos para quem já participa. | `ERR_INVITE_NOT_FOUND` |
 | `join_event(p_invite_code, p_rsvp = 'confirmed')` → `uuid` | `authenticated` | Cria a participação (`joined_via = link`) se não existir e aplica o RSVP. Devolve o `event_id`. | `ERR_INVALID_RSVP`, `ERR_INVITE_NOT_FOUND`, `ERR_EVENT_CANCELLED`, `ERR_EVENT_PAST` |
 | `set_rsvp(p_event, p_rsvp)` | participante | Altera o RSVP, grava o histórico e aplica R-08. | `ERR_INVALID_RSVP`, `ERR_NOT_PARTICIPANT`, `ERR_EVENT_CANCELLED`, `ERR_EVENT_PAST` |
-| `set_readiness(p_event, p_status, p_distance_km?)` | participante | Altera a prontidão (seção 4.2), grava o histórico e aplica R-18. | `ERR_INVALID_TRANSITION`, `ERR_NOT_PARTICIPANT`, `ERR_NOT_CONFIRMED`, `ERR_EVENT_CANCELLED`, `ERR_WINDOW_CLOSED`, `ERR_INVALID_DISTANCE` |
+| `set_readiness(p_event, p_status, p_distance_km?)` | participante | Altera a prontidão (seção 4.2), grava o histórico, desfaz "Parei no caminho" e aplica R-18. Depois do fim, segue a R-25. | `ERR_INVALID_TRANSITION`, `ERR_NOT_PARTICIPANT`, `ERR_NOT_CONFIRMED`, `ERR_EVENT_CANCELLED`, `ERR_WINDOW_CLOSED`, `ERR_INVALID_DISTANCE` |
 | `depart_late(p_event)` | participante | Botão "Saí atrasado" (R-18): confirma a pessoa se preciso (sem push de prontidão), marca "A caminho" e avisa os confirmados. | `ERR_NOT_PARTICIPANT`, `ERR_EVENT_CANCELLED`, `ERR_WINDOW_CLOSED`, `ERR_TOO_EARLY` (antes de `timeout_at`: usar `set_readiness`), `ERR_INVALID_TRANSITION` (já está no ponto ou finalizou) |
 | `set_event_hidden(p_event, p_hidden = true)` | participante | Tira o evento da minha lista (ou devolve). Não apaga nada nem muda o histórico dos outros (migration 011). | `ERR_NOT_PARTICIPANT` |
 | `register_push_token(p_token, p_platform)` | `authenticated` | Upsert do token. Se o aparelho trocar de conta, o token passa para o novo usuário. | `ERR_INVALID_TOKEN` |
@@ -238,7 +246,8 @@ O app lê `groups` e `group_members` com join em `profiles` via PostgREST, filtr
 | `run_alert(p_event)` → `int` | R-07: põe em `pending` e enfileira o push. Devolve quantos participantes mudaram. Não faz nada se o evento estiver cancelado. |
 | `apply_timeout(p_event)` → `int` | R-09. Não faz nada antes de `timeout_at` nem se o evento estiver cancelado. |
 | `finish_job(p_event, p_kind, p_error?)` | Sem erro: `done` (ou `pending`, se o job foi reagendado durante a execução). Com erro: volta para `pending` com `run_at = now() + 2^attempts min`; depois de 5 tentativas, `failed`. |
-| `claim_push_batch(p_limit = 100)` → linhas | Descarta pushes vencidos (prontidão ou convite depois do início ou de evento cancelado; "saiu atrasado" de evento cancelado; qualquer um depois de o evento encerrar), já respondidos (convite de evento, pedido de amizade e convite de grupo) e de quem não tem aparelho ativo. Depois pega os da fila e devolve `delivery_id`, `event_id` (nulo nos pushes sociais), `user_id`, `kind`, `event_title`, `starts_at`, `timeout_at`, `timezone`, `tokens[]`, `subject_name` (quem saiu, quem convidou ou quem pediu amizade), `group_id` e `group_name`. |
+| `run_event_closing()` → `int` | R-17: encerra os eventos que terminaram e, no término previsto, enfileira "Já finalizou?" para quem está na rua, uma vez por previsão. Devolve quantos eventos mudaram. |
+| `claim_push_batch(p_limit = 100)` → linhas | Descarta pushes vencidos (prontidão ou convite depois do início ou de evento cancelado; "saiu atrasado", "Já finalizou?" e "parou no caminho" de evento cancelado; qualquer um depois de o evento encerrar), já respondidos (convite de evento, pedido de amizade, convite de grupo, "Já finalizou?" de quem já terminou e "parou no caminho" de quem voltou atrás) e de quem não tem aparelho ativo. Depois pega os da fila e devolve `delivery_id`, `event_id` (nulo nos pushes sociais), `user_id`, `kind`, `event_title`, `starts_at`, `timeout_at`, `timezone`, `tokens[]`, `subject_name` (quem saiu, quem convidou ou quem pediu amizade), `group_id` e `group_name`. |
 | `complete_push(p_delivery, p_tickets, p_error?)` | Sem erro: `sent` com os tickets (`[{ token, ticket_id }]`). Com erro: volta para a fila depois de `2^attempts` min; depois de 5 tentativas, `failed`. |
 
 ### 7.3 Leitura
@@ -261,8 +270,9 @@ Fluxo da `dispatch-jobs`:
    - **alert:** `run_alert(event_id)`;
    - **timeout:** `apply_timeout(event_id)`;
    - depois, `finish_job(event_id, kind, erro_ou_null)`.
-3. `claim_push_batch(100)`: monta as mensagens (seção 9) no fuso de cada destinatário, envia pelo Expo Push API em lotes de até 100 e chama `complete_push` para cada entrega.
-4. Repete o passo 3 enquanto vierem entregas, até um limite de tempo por execução.
+3. `run_poll_tasks()` (votações, P17) e `run_event_closing()` (R-17). Um erro em um deles vai para o log e não impede os pushes.
+4. `claim_push_batch(100)`: monta as mensagens (seção 9) no fuso de cada destinatário, envia pelo Expo Push API em lotes de até 100 e chama `complete_push` para cada entrega.
+5. Repete o passo 4 enquanto vierem entregas, até um limite de tempo por execução.
 
 O alerta e o timeout só mexem no banco. O envio fica todo na fila `push_deliveries`, com suas próprias tentativas. Por isso uma falha no Expo não faz o alerta rodar de novo.
 
@@ -301,6 +311,18 @@ Quando alguém marca o próprio status (Me preparando, A caminho, No ponto ou N�
 - **Quem não quer receber:** a chave "Avisos do grupo" no Perfil (`profiles.notify_group_updates`, ligada por padrão) vale para todos os eventos; o sino no painel (`set_event_muted`, coluna `event_participants.muted`) silencia um evento só. Os dois são conferidos de novo no envio.
 - Só mudanças feitas pela própria pessoa (`readiness_source = user`) geram aviso; o timeout (`no_response`) não.
 
+### 9.1.3 Fim do evento (migration 021)
+**"Já finalizou?"** (`finish_check`): no término previsto, só para quem ainda está na rua. Se a previsão for adiada, pergunta de novo no novo horário.
+- **Título:** `Já finalizou?`
+- **Corpo:** `{título do evento}: passou do horário previsto. Avise o grupo se você já voltou.`
+- **Botões:** **Finalizei** (grava sem abrir o app, com a fila offline) e **Ainda não** (só tira o aviso). Por causa deles, no Android vai só com dados (9.1).
+
+**"Parou no caminho"** (`participant_stopped`, R-24): para os outros confirmados, menos quem marcou "Não vou". Prioridade alta.
+- **Título:** `{nome} parou no caminho`
+- **Corpo:** `{título do evento}: "{recado}"` ou, sem recado, `{título do evento}: não vai continuar.`
+
+Nos dois, o toque abre o painel.
+
 ### 9.2 Tratamento da ação
 - A ação chama `set_readiness` com a sessão guardada no aparelho (SecureStore) e renova o token se precisar.
 - Se falhar (sem rede ou sessão expirada), o app abre direto no painel do evento com a sheet de status aberta.
@@ -309,7 +331,7 @@ Quando alguém marca o próprio status (Me preparando, A caminho, No ponto ou N�
 ### 9.3 Outros pushes do MVP
 Cancelamento do evento (R-12, `event_cancelled`) e mudança de horário (R-16, `event_rescheduled`), os dois para confirmados, "talvez" e convidados sem resposta. "Saiu atrasado" (R-18, `late_departure`), só para confirmados. Aviso do grupo (`status_update`, 9.1.2), para confirmados e "talvez".
 
-Prioridade normal. Só o convite (`event_invite`) tem botões: **Vou**, **Talvez** e **Não vou** (categoria `invite`, canal Android `invites`), que gravam o RSVP sem abrir o app; no Android ele vai só com dados, como o de prontidão (9.1). Textos montados em `supabase/functions/_shared/mensagens.ts`, no fuso de quem recebe:
+Prioridade normal. Destes, só o convite (`event_invite`) tem botões: **Vou**, **Talvez** e **Não vou** (categoria `invite`, canal Android `invites`), que gravam o RSVP sem abrir o app; no Android ele vai só com dados, como o de prontidão (9.1). Textos montados em `supabase/functions/_shared/mensagens.ts`, no fuso de quem recebe:
 
 | `kind` | Título | Corpo | Dados (o toque abre) |
 |---|---|---|---|
@@ -358,7 +380,7 @@ Cada pessoa pode guardar até 3 contatos (nome, telefone, parentesco) e, se quis
 - `organizer`: só o organizador do evento;
 - `nobody`: ninguém.
 
-Outra pessoa só lê pelo `get_emergency_info(p_event, p_user)`, que exige: evento não cancelado; do `alert_at` até 2 h depois do fim (`ends_at`, ou o encerramento manual se for antes); a pessoa confirmada no evento; e quem pede atendendo à escolha dela. Fora disso: `ERR_EMERGENCY_UNAVAILABLE`, sem dizer se a pessoa tem dados. Cada abertura fica em `emergency_access_log` (a pessoa vê em "Quem abriu") e gera um push `emergency_view` por quem abriu, por evento. `list_emergency_available(p_event)` diz quem eu posso abrir agora, sem registrar. Excluir a conta apaga os dados e o registro.
+Outra pessoa só lê pelo `get_emergency_info(p_event, p_user)`, que exige: evento não cancelado; do `alert_at` até 2 h depois do fim (`finished_at`, ou `ends_at` enquanto o evento não encerrar); a pessoa confirmada no evento; e quem pede atendendo à escolha dela. Fora disso: `ERR_EMERGENCY_UNAVAILABLE`, sem dizer se a pessoa tem dados. Cada abertura fica em `emergency_access_log` (a pessoa vê em "Quem abriu") e gera um push `emergency_view` por quem abriu, por evento. `list_emergency_available(p_event)` diz quem eu posso abrir agora, sem registrar. Excluir a conta apaga os dados e o registro.
 
 ### 10.3 Exclusão de conta (LGPD)
 Em duas etapas, pela Edge Function `delete-account`:
@@ -398,11 +420,11 @@ O histórico de status e as participações passadas são mantidos, ligados ao p
 | T1 | Boas-vindas / Login | "Entrar com Google" e "Entrar com e-mail" |
 | T2 | E-mail | Entrar, criar conta, esqueci a senha. "Nova senha" (`nova-senha`): pelo link do e-mail ou pelo Perfil, que pede a senha atual. Trocar a senha desconecta os outros aparelhos. |
 | T3 | Completar perfil | Nome, foto (opcional) e fuso (detectado). Aparece só se faltar nome. (Ainda sem tela própria: nome e foto ficam no Perfil.) |
-| T4 | Início | Convites pendentes (eventos, grupos e pedidos de amizade), próximos eventos (com o próprio RSVP e status), eventos passados recentes e o botão "Criar evento". Deslizar o cartão para a direita edita (organizador, antes do início); para a esquerda, exclui da lista: antes do início, o organizador cancela o evento e o convidado responde "Não vou"; depois, só esconde. O toque longo mostra as mesmas opções. |
-| T5 | Criar / editar evento | Título, data e hora, ponto de encontro (nome e link do mapa, ou um pino), antecedência do alerta, prazo para responder, duração estimada (padrão 6 h), encerramento (automático pela duração, padrão, ou manual com limite de 24 h) e política de timeout (padrão: só sinalizar). Durante o pedal, só a duração e o modo de encerramento podem mudar. |
+| T4 | Início | Convites pendentes (eventos, grupos e pedidos de amizade), próximos eventos (com o próprio RSVP e status), eventos passados recentes e o botão "Criar evento". Nos passados, o selo mostra como a pessoa terminou, inclusive "Sem confirmação". Deslizar o cartão para a direita edita (organizador, antes do início); para a esquerda, exclui da lista: antes do início, o organizador cancela o evento e o convidado responde "Não vou"; depois, só esconde. O toque longo mostra as mesmas opções. |
+| T5 | Criar / editar evento | Título, data e hora, ponto de encontro (nome e link do mapa, ou um pino), antecedência do alerta, prazo para responder, duração prevista (padrão 6 h) e política de timeout (padrão: só sinalizar). Durante o pedal, só a duração pode mudar. |
 | T6 | Convidar | Escolher um grupo e/ou amigos (com busca), mais o link, o botão de compartilhar (WhatsApp em destaque) e copiar link. Aparece depois de criar o evento e no painel para o organizador, até o início. |
 | T7 | Convite recebido | Dados do evento e os botões Confirmado, Talvez e Recusado. |
-| T8 | Painel do evento | Cabeçalho (título, horário, contagem regressiva, local com botões de Google Maps e Waze), resumo, lista por status em tempo real (avatar, nome, status, há quanto tempo) e seções "Talvez" e "Fora da contagem". Sino no cabeçalho para silenciar os avisos do grupo deste evento (9.1.2). Depois do prazo, botão "Saí atrasado" para quem ainda não está a caminho. Para o organizador, depois do início: "Estender" e "Encerrar evento". Encerrado: só leitura, com o horário de encerramento. |
+| T8 | Painel do evento | Cabeçalho (título, horário, contagem regressiva, local com botões de Google Maps e Waze), resumo, lista por status em tempo real (avatar, nome, status, há quanto tempo) e seções "Talvez" e "Fora da contagem". Sino no cabeçalho para silenciar os avisos do grupo deste evento (9.1.2). Depois do prazo, botão "Saí atrasado" para quem ainda não está a caminho. Para quem está na rua: "Finalizei" e "Parei no caminho" (com recado). Depois do início, "Adiar a previsão em 1 h" (organizador) e "Encerrar evento" (organizador, dono e admins do grupo), que abre a lista de quem ainda não finalizou, com uma chave para cada pessoa que chegou bem. Encerrado: "Encerrado às {HH:mm} por {nome}", o resumo (finalizaram, pararam, sem confirmação), a lista e, para quem ficou "Sem confirmação", "E você, finalizou?" por 24 h. |
 | T9 | Sheet de status | Os 4 status grandes e "Finalizei" (com campo de km opcional) quando permitido. |
 | T10 | Configurações | Perfil (foto da galeria ou da câmera, cortada em quadrado e reduzida para 512 px; nome; "X amigos · Y grupos", que abre a aba correspondente de Pessoas), trocar senha, contas vinculadas, notificações (teste de push, chave "Avisos do grupo"), dados de emergência (`emergencia/`: contatos, saúde, quem pode ver e quem abriu), excluir conta e sair. No painel (T8), a seção "Emergência" lista quem eu posso abrir agora e abre `emergencia/ver` depois de confirmar, com botões de ligar (SAMU 192, Bombeiros 193 e os contatos). |
 | T11 | Permissão de notificação | Explicação antes do pedido do sistema. |
@@ -419,7 +441,7 @@ Referência visual: o protótipo HTML do painel.
 |---|---|
 | Pontualidade | Push de prontidão recebido até 90 s depois de `alert_at` em 95% dos casos (medido pelos recibos e por log). |
 | Tempo real | Mudança de status aparece no painel dos outros em até 2 s com rede boa. |
-| Offline | **Feito (dez/2026), em `src/fila.ts`.** Todo status (toque no painel, botão da notificação, "Saí atrasado", chegada e fim automáticos) é gravado no celular antes de ser enviado. Sem rede, o painel avisa que está guardado. Novas tentativas: ao abrir e ao voltar para o app, a cada 20 s com ele aberto, e com ele fechado quando chega um push ou uma cerca é cruzada. Por evento vale o último toque; "Finalizei" mantém o passo anterior (R-ST3). Se o servidor recusar depois (evento encerrado), a pessoa recebe um aviso. O horário gravado é o da chegada ao servidor. O app abre logado sem rede e mostra até 3 eventos guardados (início em até 48 h). RSVP e votos ainda exigem rede. |
+| Offline | **Feito (dez/2026), em `src/fila.ts`.** Todo status (toque no painel, botão da notificação, "Saí atrasado", chegada e fim automáticos) é gravado no celular antes de ser enviado. Sem rede, o painel avisa que está guardado. Novas tentativas: ao abrir e ao voltar para o app, a cada 20 s com ele aberto, e com ele fechado quando chega um push ou uma cerca é cruzada. Por evento vale o último toque; "Finalizei" mantém o passo anterior (R-ST3). "Finalizei" e "Parei no caminho" são aceitos até 24 h depois do fim (R-25). Se o servidor recusar, a pessoa recebe um aviso. O horário gravado é o da chegada ao servidor. O app abre logado sem rede e mostra até 3 eventos guardados (início em até 48 h). RSVP e votos ainda exigem rede. |
 | Idioma | pt-BR no MVP, com textos em arquivo de tradução para permitir outros idiomas depois. Os códigos `ERR_*` são traduzidos no app. |
 | Acessibilidade | Status nunca indicado só por cor (sempre ícone + texto), alvos de toque ≥ 44 pt e suporte a fonte grande. |
 | Observabilidade | Logs estruturados na Edge Function (job, evento, quantos destinatários, erros) e Sentry no app (dez/2026, plano gratuito, `src/erros.ts`). Vai só o erro, o modelo do aparelho e a versão do app; sem nome, e-mail, lugar, toques, gravação de tela ou medição de uso (`src/errosRegras.ts`). A política de privacidade precisa citar o Sentry. |
@@ -431,7 +453,7 @@ Referência visual: o protótipo HTML do painel.
 | # | Dúvida | Decisão |
 |---|---|---|
 | P1 | Onde estão as migrations? | `001` e `002` existem; a `003` alinha o banco a esta spec. |
-| P2 | Cancelamento de evento | `events.status` só com `scheduled` e `cancelled`, mais `cancelled_at`. "Encerrado" é calculado. |
+| P2 | Cancelamento de evento | `events.status` com `scheduled`, `cancelled` (mais `cancelled_at`) e `finished` (mais `finished_at`). |
 | P3 | Tokens de push | `device_tokens` já existia. `push_deliveries` foi criada na `003`. |
 | P4 | Voltar status | Permitido. |
 | P5 | Prazo maior que a antecedência | Não permitido (`timeout ≤ antecedência`). |
@@ -439,7 +461,7 @@ Referência visual: o protótipo HTML do painel.
 | P7 | "Talvez" e o alerta | Não recebe; aparece no painel. |
 | P9 | Histórico depois da exclusão | Mantido, ligado ao perfil anonimizado. |
 | P10 | Quem vê o painel | Qualquer participante, inclusive quem recusou. |
-| P11 | Fim do evento | Duração estimada por evento, definida pelo organizador (padrão 6 h). Ao criar, o organizador escolhe o encerramento: automático (quando a duração acaba) ou manual (ele encerra; se esquecer, encerra sozinho em 24 h). Nos dois modos pode encerrar antes; depois disso, só leitura. Com grupos (fase 2), avaliar se membros do grupo também podem definir a duração. |
+| P11 | Fim do evento | **Revista em 14/12/2026 (migration 021).** Antes, o evento encerrava no fim da duração estimada, e quem voltava depois ficava para sempre "No ponto". Agora a duração é só previsão e o evento encerra quando todos terminam, quando o organizador ou um admin do grupo encerra, ou 6 h depois do previsto (R-17). Encerrar não finaliza ninguém, porque isso daria por chegado quem talvez não chegou: fica "Sem confirmação", a não ser que quem encerra diga que a pessoa chegou bem. Quem teve um problema marca "Parei no caminho". A escolha entre encerramento automático e manual deixou de existir (a tela de criar nunca a ofereceu). |
 | P12 | `remove_from_count` | Quem responde depois do timeout volta para a contagem. |
 | P14 | Alerta com mais antecedência (pedal com o ponto a 1 h de casa) | O app oferece 15 min, 30 min, 1 h, 1 h 30, 2 h e 3 h (o banco aceita de 5 a 180 min). O prazo de resposta acompanha: até 1 h de antecedência, 15 min; até 2 h, 30 min; 3 h, 45 min. Um segundo aviso "hora de sair" fica para depois, se o teste com o grupo pedir. |
 | P13 | Amigos e grupos no MVP | Entram no MVP (migration `004`). Amizade com pedido e aceite, achada por sugestão, link de amizade ou e-mail. Grupo compartilhado com owner, admin e membro. Quem é chamado para o evento por grupo ou amigo fica como convidado e responde. |
@@ -499,7 +521,7 @@ Referência visual: o protótipo HTML do painel.
   - **Resultado em tempo real** para todos, com barras e contagem.
   - **Quem decide o final:** o organizador e, em evento de grupo, o dono e os admins do grupo que estão no evento. Eles:
     - encerram antes pela contagem;
-    - escolhem qualquer opção como final, mesmo depois de fechada, até o fim do evento (palavra final);
+    - escolhem qualquer opção como final, mesmo depois de fechada, até o evento encerrar (palavra final);
     - apagam a votação.
   - **No prazo** (`run_poll_tasks`, chamado pelo worker a cada minuto), vence a mais votada. Empate ou nenhum voto fecha sem vencedora e avisa quem decide.
   - **Convite com votação aberta** (migration 014): o push de convite diz "Tem votação: Rota." A lista é montada na hora do envio, então vale para quem é convidado depois.
@@ -550,7 +572,8 @@ Referência visual: o protótipo HTML do painel.
     - **Não vale** quando a pessoa se prepara a menos de 500 m do ponto de encontro.
     - **Se a posição falhar no toque,** o app tenta de novo ao ser aberto, enquanto o status for "Me preparando".
     - **Requisitos no celular:** a chave (agora "**Marcação automática**" no Perfil), a permissão "Permitir o tempo todo" e a "Precisão da localização" do Google ligada; sem ela o Android não avisa as cercas.
-  - **Pendência: fim automático quando a saída não foi vista.** Hoje, se o app estava morto e não viu a pessoa sair, ao abrir em casa ele só **pergunta** "Finalizou?". Se a pessoa ignorar, não finaliza, e a pergunta não se repete naquele evento. Ideia em aberto: finalizar sozinho (só avisando) quando a pessoa esteve "No ponto". Antes de decidir, considerar quem **saiu atrasado** (R-18) e encontrou o grupo no caminho, sem passar pelo ponto:
+  - **Resultado no encontro de 13/12/2026.** As marcações automáticas funcionaram, menos a volta de uma pessoa: o app dela só foi aberto às 13:24, o evento encerrou às 13:30 pela duração, e nenhum "Finalizei" chegou ao servidor. Com a 021, a volta marcada pelo celular é aceita até 24 h depois do fim (R-25), e o "Já finalizou?" no término previsto cobre quem está com o app morto.
+  - **Pendência: fim automático quando a saída não foi vista.** (Menos grave desde a 021: a pessoa também recebe o "Já finalizou?" e, se ignorar, fica "Sem confirmação".) Hoje, se o app estava morto e não viu a pessoa sair, ao abrir em casa ele só **pergunta** "Finalizou?". Se a pessoa ignorar, não finaliza, e a pergunta não se repete naquele evento. Ideia em aberto: finalizar sozinho (só avisando) quando a pessoa esteve "No ponto". Antes de decidir, considerar quem **saiu atrasado** (R-18) e encontrou o grupo no caminho, sem passar pelo ponto:
     - Com o celular vendo as cercas, esse caso já funciona: "Saí atrasado" e "A caminho" gravam o lugar de saída; ao voltar depois de 30 min fora (e depois do início), a pessoa passa de `on_the_way` para `finished` sozinha.
     - Com o app morto, a pessoa fica em `on_the_way` sem nunca ter ficado `arrived`. A regra "esteve No ponto" não a cobriria, e ela continuaria só recebendo a pergunta. Alternativas: considerar também "saiu atrasado" ou "A caminho há mais de X horas", ou finalizar sozinho quando o evento encerrar e a pessoa estiver em `on_the_way` com a saída gravada.
   - **Servidor:** `readiness_source` ganha o valor `geofence`, para o painel mostrar "chegou (automático)". O aviso do grupo (9.1.2) funciona igual.
@@ -581,18 +604,18 @@ Referência visual: o protótipo HTML do painel.
 - **Concorrência:** duas chamadas de `claim_due_jobs` (e de `claim_push_batch`) em paralelo não pegam o mesmo item.
 - **Exclusão de conta:** perfil anonimizado sobrevive à exclusão em `auth.users`; histórico mantido.
 
-> As migrations `003` e `004` já foram validadas com um roteiro SQL equivalente (151 verificações) num Postgres 17 com uma imitação mínima do Supabase. O roteiro está em [`supabase/tests-local/`](../supabase/tests-local/README.md). Falta transformar o roteiro em pgTAP e rodar no Supabase de verdade.
+> As migrations `003` a `021` são validadas com um roteiro SQL equivalente (337 verificações) num Postgres 17 com uma imitação mínima do Supabase. O roteiro está em [`supabase/tests-local/`](../supabase/tests-local/README.md). Falta transformar o roteiro em pgTAP e rodar no Supabase de verdade.
 
 ### 15.2 Worker (Deno test, com o Expo Push simulado)
 
-> Em `supabase/functions/_testes/` (14 testes): textos e fusos, lotes de 100, `DeviceNotRegistered`, erro HTTP do Expo, jobs com falha e recibos. A dedupe e o backoff ficam no banco e são cobertos pelo roteiro SQL (15.1).
+> Em `supabase/functions/_testes/` (33 testes): textos e fusos, lotes de 100, `DeviceNotRegistered`, erro HTTP do Expo, jobs com falha e recibos. A dedupe e o backoff ficam no banco e são cobertos pelo roteiro SQL (15.1).
 
 - Envia uma vez por usuário mesmo com o job reexecutado.
 - Faz o backoff depois de erro e marca `failed` depois de 5 tentativas.
 - Recupera jobs e entregas travados.
 
 ### 15.3 App
-- Testes unitários: fila offline feita (`npm test` em `app/`, com o `node --test`). Faltam o cálculo do resumo nas duas políticas e a formatação por fuso.
+- Testes unitários: fila offline e regras do fim do evento (`testes/fim.test.mjs`) feitas (`npm test` em `app/`, com o `node --test`). Faltam o cálculo do resumo nas duas políticas e a formatação por fuso.
 - E2E (Maestro): login por e-mail → criar evento → abrir convite em outro usuário → confirmar → mudar status → ver no painel.
 
 ### 15.4 Prova de conceito em aparelho real (antes de tudo)

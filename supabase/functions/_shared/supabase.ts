@@ -49,6 +49,7 @@ export function bancoSupabase(db: SupabaseClient = clienteAdmin()): Banco {
   return {
     claimDueJobs: (limite) => rpc<Job[]>(db, "claim_due_jobs", { p_limit: limite }),
     runPollTasks: () => rpc<number>(db, "run_poll_tasks", {}),
+    runEventClosing: () => rpc<number>(db, "run_event_closing", {}),
     runAlert: (id) => rpc<number>(db, "run_alert", { p_event: id }),
     applyTimeout: (id) => rpc<number>(db, "apply_timeout", { p_event: id }),
     finishJob: (id, kind, erro) =>

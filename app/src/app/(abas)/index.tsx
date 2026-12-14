@@ -6,6 +6,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { Pencil, Plus, Trash2, type LucideIcon } from 'lucide-react-native';
 import { supabase } from '../../supabase';
 import { useMeuId } from '../../sessao';
+import { situacaoDe } from '../../fimRegras';
 import { encerrado, eventosGuardados, listarEventos, resumo, type Evento } from '../../eventos';
 import { dia, hora, mensagemDeErro } from '../../formato';
 import { Aviso, Avatar, Botao, Cartao, Secao, Tela, Texto, Vazio } from '../../componentes/ui';
@@ -191,7 +192,8 @@ function CartaoEvento({ evento: e, eu, agora, onLongPress }: { evento: Evento; e
   const c = useCores();
   const meu = e.event_participants.find((p) => p.user_id === eu);
   const outros = e.event_participants.filter((p) => p.user_id !== eu && p.rsvp === 'confirmed');
-  const r = resumo(e);
+  const r = resumo(e, agora);
+  const minha = meu ? situacaoDe(meu, encerrado(e, agora)) : null;
   const comecou = agora >= new Date(e.starts_at).getTime();
   const cancelado = e.status === 'cancelled';
 
@@ -203,9 +205,10 @@ function CartaoEvento({ evento: e, eu, agora, onLongPress }: { evento: Evento; e
       <Texto estilo="legenda" suave>
         <Texto estilo="legenda" style={{ fontFamily: fonte.semi }}>{r.arrived ?? 0}</Texto> no ponto ·{' '}
         <Texto estilo="legenda" style={{ fontFamily: fonte.semi }}>{r.on_the_way ?? 0}</Texto> a caminho
+        {r.finished ? <> · <Texto estilo="legenda" style={{ fontFamily: fonte.semi }}>{r.finished}</Texto> {r.finished === 1 ? 'finalizou' : 'finalizaram'}</> : null}
       </Texto>
     );
-  } else if (meu?.readiness) rodape = <SeloStatus status={meu.readiness} texto={`Você: ${textoMeu(meu.readiness)}`} />;
+  } else if (minha) rodape = <SeloStatus status={minha} texto={`Você: ${textoMeu(minha)}`} />;
   else if (meu) rodape = <Texto estilo="legenda" suave>{rotuloRsvp(meu.rsvp)}</Texto>;
 
   return (
@@ -229,7 +232,7 @@ function CartaoEvento({ evento: e, eu, agora, onLongPress }: { evento: Evento; e
 
 const textoMeu = (s: string) =>
   ({ preparing: 'me preparando', on_the_way: 'a caminho', arrived: 'no ponto', finished: 'finalizei',
-     cannot_go: 'não vou', pending: 'responda', no_response: 'sem resposta' } as Record<string, string>)[s] ?? s;
+     stopped: 'parei no caminho', unconfirmed: 'sem confirmação', cannot_go: 'não vou', pending: 'responda', no_response: 'sem resposta' } as Record<string, string>)[s] ?? s;
 
 const rotuloRsvp = (r: string) =>
   ({ confirmed: 'Você confirmou', maybe: 'Você: talvez', declined: 'Você recusou', invited: 'Convite' } as Record<string, string>)[r] ?? '';

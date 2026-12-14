@@ -8,11 +8,13 @@ import { useMeuId } from '../../sessao';
 import { comMeuStatus, encerrado, eventosGuardados, lerEvento, nomeDe, resumo, type Evento, type Participante } from '../../eventos';
 import { contagem, dia, ha, hora, mensagemDeErro } from '../../formato';
 import { enviarPendentes, enviarStatus, useFila } from '../../fila';
-import { ORDEM, type Escolhivel, type Prontidao, type Rsvp } from '../../status';
-import { Aviso, Botao, Campo, Cartao, ItemLista, Lista, Secao, Tela, Texto, Vazio } from '../../componentes/ui';
+import { duracaoEstendida, podeConfirmarFim, situacaoDe } from '../../fimRegras';
+import { ORDEM, STATUS, type Escolhivel, type Marcacao, type Prontidao, type Rsvp, type Situacao } from '../../status';
+import { Aviso, Botao, Cartao, ItemLista, Lista, Secao, Tela, Texto, Vazio } from '../../componentes/ui';
 import { compartilharConvite } from '../../convite';
 import { EscolhaStatus, SeloStatus } from '../../componentes/status';
 import { CartaoLista, confirmarObrigatorios, confirmarSaida } from '../../componentes/lista';
+import { Finalizei, FolhaEncerrar, ParouNoCaminho, ResumoFim } from '../../componentes/fim';
 import { Votacoes } from '../../componentes/votacoes';
 import { carregarLista, useLista } from '../../lista';
 import { esp, raio, useCores } from '../../tema';
@@ -31,6 +33,12 @@ export default function Painel() {
   const [carregando, setCarregando] = useState(false);
   const [agora, setAgora] = useState(() => Date.now());
   const [enviando, setEnviando] = useState(false);
+  const [encerrando, setEncerrando] = useState(false);
+  // O organizador e, em evento de grupo, o dono e os admins dele que participam
+  const [podeEncerrar, setPodeEncerrar] = useState(false);
+  useEffect(() => {
+    supabase.rpc('can_decide_polls', { p_event: id }).then(({ data }) => setPodeEncerrar(data === true));
+  }, [id]);
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -44,13 +52,15 @@ export default function Painel() {
     setCarregando(false);
   }, [id, eu]);
 
-  // Sem esperar a rede: a cópia guardada no celular
+  // Sem esperar a rede: a cópia guardada no celular. E já lê do banco, porque o
+  // evento encerrado não fica guardado e o tempo real pode demorar a conectar.
   useEffect(() => {
     eventosGuardados(eu).then((g) => {
       const e = g.find((x) => x.id === id);
       if (e) setEvento((atual) => atual ?? e);
+      return carregar();
     });
-  }, [id, eu]);
+  }, [id, eu, carregar]);
 
   // Meu status que ainda não chegou ao servidor
   const fila = useFila();
@@ -96,11 +106,12 @@ export default function Painel() {
   }
 
   // A tela muda na hora; sem rede, o status fica guardado e vai depois.
-  async function mandar(s: Prontidao, extra?: { km?: number | null; atrasado?: boolean }) {
+  async function mandar(s: Marcacao, extra?: { km?: number | null; atrasado?: boolean; nota?: string }) {
     if (!evento || !eu_) return;
-    trocarMeu({
+    trocarMeu(s === 'stopped' ? { stopped_at: eu_.stopped_at ?? new Date().toISOString(), stop_note: extra?.nota || null } : {
       readiness: s, readiness_updated_at: new Date().toISOString(), readiness_source: 'user',
       distance_km: s === 'finished' ? extra?.km ?? eu_.distance_km : null,
+      stopped_at: null, stop_note: null, confirmed_by: null,
       ...(extra?.atrasado ? { rsvp: 'confirmed' as const } : {}),
     });
     const r = await enviarStatus(evento.id, s, extra);
@@ -144,19 +155,17 @@ export default function Painel() {
     ]);
   }
 
-  function encerrarEvento() {
+  function encerrarEvento(chegaram: string[]) {
     if (!evento) return;
-    Alert.alert('Encerrar o evento?', 'O painel fica só para leitura e ninguém muda mais o status.', [
-      { text: 'Voltar', style: 'cancel' },
-      { text: 'Encerrar', style: 'destructive', onPress: () => acao(() => supabase.rpc('finish_event', { p_event: evento.id })) },
-    ]);
+    setEncerrando(false);
+    acao(() => supabase.rpc('finish_event', { p_event: evento.id, p_arrived: chegaram }));
   }
 
-  // Estende a duração em 1 h (máximo de 24 h no banco)
+  // Empurra a previsão em 1 h (máximo de 24 h no banco)
   function estender() {
     if (!evento) return;
     acao(() => supabase.rpc('update_event', {
-      p_event: evento.id, p_patch: { duration_minutes: Math.min(1440, evento.duration_minutes + 60) },
+      p_event: evento.id, p_patch: { duration_minutes: duracaoEstendida(Date.parse(evento.starts_at), evento.duration_minutes, Date.now()) },
     }));
   }
 
@@ -190,8 +199,13 @@ export default function Painel() {
   const cancelado = evento.status === 'cancelled';
   const podeSilenciar = !fim && !!eu_ && (eu_.rsvp === 'confirmed' || eu_.rsvp === 'maybe');
   const organizador = evento.organizer_id === eu;
+  const previsto = inicio + evento.duration_minutes * 60_000;
+  // Na rua; quem esqueceu no "Me preparando", só depois do término previsto
+  const saiu = !!eu_ && (eu_.readiness === 'on_the_way' || eu_.readiness === 'arrived'
+    || (eu_.readiness === 'preparing' && agora >= previsto));
+  const faltaMeuFim = !!eu_ && podeConfirmarFim(evento, eu_, agora);
   const depoisDoPrazo = agora >= new Date(evento.timeout_at).getTime();
-  const saiuAtrasado = !fim && !!eu_ && depoisDoPrazo
+  const saiuAtrasado = !fim && !!eu_ && !eu_.stopped_at && depoisDoPrazo
     && !(eu_.rsvp === 'confirmed' && eu_.readiness && ['on_the_way', 'arrived', 'finished'].includes(eu_.readiness));
   const obrigatorios = (levar ?? []).filter((i) => i.obrigatorio).map((i) => i.label);
   const janelaAberta = !fim && (agora >= new Date(evento.alert_at).getTime() || !!eu_?.readiness);
@@ -215,8 +229,16 @@ export default function Painel() {
       {podeSilenciar && eu_?.muted ? <Aviso texto="Avisos do grupo silenciados neste evento. Toque no sino para voltar a receber." /> : null}
 
       {cancelado ? <Aviso texto="Este evento foi cancelado pelo organizador." erro />
-        : fim ? <Aviso texto={`Evento encerrado. O painel fica só para leitura.`} />
+        : fim ? <ResumoFim evento={evento} agora={agora} />
         : null}
+
+      {eu_ && faltaMeuFim ? (
+        <View style={{ gap: esp[3] }}>
+          <Secao>E você, finalizou?</Secao>
+          <Finalizei participante={eu_} onEnviar={(km) => mandar('finished', { km })} />
+          <ParouNoCaminho participante={eu_} onEnviar={(nota) => mandar('stopped', { nota })} />
+        </View>
+      ) : null}
 
       {organizador && !fim && agora < inicio ? (
         <Botao titulo="Compartilhar convite" Icone={Share2} largo onPress={() => compartilharConvite(evento).catch(() => undefined)} />
@@ -249,13 +271,14 @@ export default function Painel() {
         <View style={{ gap: esp[3] }}>
           <Secao>Como você está?</Secao>
           {janelaAberta
-            ? <EscolhaStatus atual={eu_.readiness} onEscolher={escolherStatus} />
+            ? <EscolhaStatus atual={eu_.stopped_at ? null : eu_.readiness} onEscolher={escolherStatus} />
             : <Texto suave>Você poderá marcar seu status a partir das {hora(evento.alert_at)}, quando chega o alerta.</Texto>}
           <DicaAutomatico evento={evento} status={eu_.readiness} eu={eu} />
-          {janelaAberta && eu_.readiness && ['on_the_way', 'arrived', 'finished'].includes(eu_.readiness)
-            ? <Finalizei participante={eu_} enviando={enviando}
-                onEnviar={(km) => mandar('finished', { km })} />
-            : null}
+          {saiu || eu_.readiness === 'finished'
+            ? <Finalizei participante={eu_} onEnviar={(km) => mandar('finished', { km })} /> : null}
+          {saiu || eu_.stopped_at
+            ? <ParouNoCaminho participante={eu_} onEnviar={(nota) => mandar('stopped', { nota })} /> : null}
+          {eu_.stopped_at ? <Texto estilo="legenda" suave>Voltou para o encontro? Escolha um status acima.</Texto> : null}
         </View>
       ) : null}
 
@@ -272,7 +295,7 @@ export default function Painel() {
 
       <Emergencia evento={evento} minuto={Math.floor(agora / 60000)} />
 
-      {organizador && !fim ? (
+      {!fim && (organizador || (podeEncerrar && agora >= inicio)) ? (
         <View style={{ gap: esp[3] }}>
           <Secao>Organização</Secao>
           {agora < inicio ? (
@@ -284,12 +307,13 @@ export default function Painel() {
           ) : (
             <>
               <Texto estilo="legenda" suave>
-                Termina às {hora(evento.ends_at)}{evento.end_mode === 'manual' ? ' se você não encerrar antes' : ''}.
+                Encerra sozinho 30 min depois que todos finalizarem, ou no máximo às {hora(evento.ends_at)}.
               </Texto>
-              {evento.duration_minutes < 1440 ? (
-                <Botao titulo="Estender 1 h" Icone={Plus} tipo="secundario" largo disabled={enviando} onPress={estender} />
+              {organizador && evento.duration_minutes < 1440 ? (
+                <Botao titulo="Adiar a previsão em 1 h" Icone={Plus} tipo="secundario" largo disabled={enviando} onPress={estender} />
               ) : null}
-              <Botao titulo="Encerrar evento" Icone={Flag} tipo="perigo" largo disabled={enviando} onPress={encerrarEvento} />
+              <Botao titulo="Encerrar evento" Icone={Flag} tipo="perigo" largo disabled={enviando} onPress={() => setEncerrando(true)} />
+              <FolhaEncerrar evento={evento} eu={eu} visivel={encerrando} onFechar={() => setEncerrando(false)} onEncerrar={encerrarEvento} />
             </>
           )}
         </View>
@@ -341,41 +365,6 @@ function Emergencia({ evento: e, minuto }: { evento: Evento; minuto: number }) {
   );
 }
 
-/** "Finalizei" (R-ST3), com a distância opcional. Reenviar corrige o km. */
-function Finalizei({ participante: p, enviando, onEnviar }: {
-  participante: Participante; enviando: boolean; onEnviar: (km: number | null) => void;
-}) {
-  const feito = p.readiness === 'finished';
-  const [aberto, setAberto] = useState(false);
-  const [km, setKm] = useState(p.distance_km != null ? String(p.distance_km).replace('.', ',') : '');
-  const valor = km.trim() ? Number(km.replace(',', '.')) : null;
-  const invalido = valor !== null && (!Number.isFinite(valor) || valor <= 0 || valor > 500);
-
-  if (!aberto) {
-    return feito ? (
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: esp[3] }}>
-        <SeloStatus status="finished" texto={p.distance_km != null ? `Finalizei · ${String(p.distance_km).replace('.', ',')} km` : 'Finalizei'} />
-        <Botao titulo={p.distance_km != null ? 'Corrigir km' : 'Informar km'} tipo="discreto" compacto onPress={() => setAberto(true)} />
-      </View>
-    ) : <Botao titulo="Finalizei" tipo="secundario" largo onPress={() => setAberto(true)} />;
-  }
-  return (
-    <Cartao>
-      <View style={{ gap: esp[3] }}>
-        <Campo rotulo="Distância em km (opcional)" value={km} onChangeText={setKm} keyboardType="decimal-pad" placeholder="42,5"
-          ajuda={invalido ? 'Digite um número entre 0 e 500.' : undefined} />
-        <View style={{ flexDirection: 'row', gap: esp[2] }}>
-          <View style={{ flex: 1 }}><Botao titulo="Voltar" tipo="secundario" largo onPress={() => setAberto(false)} /></View>
-          <View style={{ flex: 1 }}>
-            <Botao titulo={feito ? 'Salvar' : 'Finalizei'} largo carregando={enviando} disabled={invalido}
-              onPress={() => { onEnviar(valor); setAberto(false); }} />
-          </View>
-        </View>
-      </View>
-    </Cartao>
-  );
-}
-
 function BotaoSino({ silenciado, onPress }: { silenciado: boolean; onPress: () => void }) {
   const c = useCores();
   const Icone = silenciado ? BellOff : Bell;
@@ -396,7 +385,8 @@ function Cabecalho({ evento: e, agora }: { evento: Evento; agora: number }) {
   const c = useCores();
   const inicio = new Date(e.starts_at).getTime();
   const falta = inicio - agora;
-  const r = resumo(e);
+  const r = resumo(e, agora);
+  const previsto = inicio + e.duration_minutes * 60_000;
   const temLocal = !!(e.location_name || (e.latitude != null && e.longitude != null));
 
   function abrirMapa(app: 'google' | 'waze') {
@@ -420,7 +410,12 @@ function Cabecalho({ evento: e, agora }: { evento: Evento; agora: number }) {
             <Texto estilo="legenda" suave>para começar</Texto>
           </View>
         ) : e.status === 'scheduled' && !encerrado(e, agora) ? (
-          <Texto estilo="titulo" cor={c.destaque}>Começou às {hora(e.starts_at)}</Texto>
+          <View>
+            <Texto estilo="titulo" cor={c.destaque}>Começou às {hora(e.starts_at)}</Texto>
+            <Texto estilo="legenda" suave>
+              {agora < previsto ? 'Término previsto' : 'O término previsto já passou'}: {hora(new Date(previsto))}
+            </Texto>
+          </View>
         ) : null}
         {e.location_name ? <Texto><Texto estilo="legenda" suave>Encontro: </Texto>{e.location_name}</Texto> : null}
         {e.description ? <Texto suave>{e.description}</Texto> : null}
@@ -432,7 +427,7 @@ function Cabecalho({ evento: e, agora }: { evento: Evento; agora: number }) {
         ) : null}
       </Cartao>
       <View accessibilityLabel="Resumo" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: esp[2], backgroundColor: c.superficieFunda, borderRadius: raio.md, padding: esp[3] }}>
-        {(['arrived', 'on_the_way', 'preparing', 'pending', 'no_response', 'cannot_go'] as Prontidao[])
+        {(['unconfirmed', 'stopped', 'arrived', 'on_the_way', 'preparing', 'finished', 'pending', 'no_response', 'cannot_go'] as Situacao[])
           .filter((s) => r[s])
           .map((s) => <SeloStatus key={s} status={s} numero={r[s]} />)}
         {Object.keys(r).length === 0
@@ -443,10 +438,12 @@ function Cabecalho({ evento: e, agora }: { evento: Evento; agora: number }) {
 }
 
 function Participantes({ evento: e, agora, eu }: { evento: Evento; agora: number; eu: string }) {
+  const fechado = encerrado(e, agora);
   const grupos = useMemo(() => {
     const ps = e.event_participants;
+    const ordem = (p: Participante) => ORDEM.indexOf(situacaoDe(p, fechado) ?? 'pending');
     const confirmados = ps.filter((p) => p.rsvp === 'confirmed').sort((a, b) => {
-      const oa = ORDEM.indexOf(a.readiness ?? 'pending'), ob = ORDEM.indexOf(b.readiness ?? 'pending');
+      const oa = ordem(a), ob = ordem(b);
       if (oa !== ob) return oa - ob;
       return (b.readiness_updated_at ?? '').localeCompare(a.readiness_updated_at ?? '');
     });
@@ -456,7 +453,22 @@ function Participantes({ evento: e, agora, eu }: { evento: Evento; agora: number
       { titulo: 'Ainda não responderam', lista: ps.filter((p) => p.rsvp === 'invited'), comStatus: false },
       { titulo: 'Não vão', lista: ps.filter((p) => p.rsvp === 'declined'), comStatus: false },
     ].filter((g) => g.lista.length > 0);
-  }, [e.event_participants]);
+  }, [e.event_participants, fechado]);
+
+  // Com o evento aberto, há quanto tempo; encerrado, a hora em que marcou
+  function detalhe(p: Participante): string | undefined {
+    const quando = p.stopped_at ?? p.readiness_updated_at;
+    if (!quando) return undefined;
+    if (p.readiness && situacaoDe(p, fechado) === 'unconfirmed') return `${STATUS[p.readiness].texto} às ${hora(quando)}`;
+    const partes = [fechado ? hora(quando) : ha(quando, agora)];
+    if (p.stopped_at) {
+      if (p.stop_note) partes.push(p.stop_note);
+    } else if (p.confirmed_by) {
+      const quem = e.event_participants.find((x) => x.user_id === p.confirmed_by);
+      partes.push(`confirmado por ${quem ? nomeDe(quem).split(' ')[0] : 'quem encerrou'}`);
+    } else if (p.readiness_source === 'geofence') partes.push('automático');
+    return partes.join(' · ');
+  }
 
   return (
     <>
@@ -470,10 +482,9 @@ function Participantes({ evento: e, agora, eu }: { evento: Evento; agora: number
                 primeiro={i === 0}
                 nome={p.user_id === eu ? `${nomeDe(p)} (você)` : nomeDe(p)}
                 url={p.profiles?.avatar_url}
-                info={g.comStatus && p.readiness_updated_at
-                  ? ha(p.readiness_updated_at, agora) + (p.readiness_source === 'geofence' ? ' · automático' : '')
-                  : p.user_id === e.organizer_id ? 'Organizador' : undefined}
-                direita={g.comStatus && p.readiness ? <SeloStatus status={p.readiness} /> : null}
+                linhas={p.stopped_at ? 5 : 2}
+                info={(g.comStatus && detalhe(p)) || (p.user_id === e.organizer_id ? 'Organizador' : undefined)}
+                direita={g.comStatus ? <Selo p={p} fechado={fechado} /> : null}
               />
             ))}
           </Lista>
@@ -481,6 +492,11 @@ function Participantes({ evento: e, agora, eu }: { evento: Evento; agora: number
       ))}
     </>
   );
+}
+
+function Selo({ p, fechado }: { p: Participante; fechado: boolean }) {
+  const s = situacaoDe(p, fechado);
+  return s ? <SeloStatus status={s} /> : null;
 }
 
 async function estadoAutomatico(): Promise<'off' | 'parcial' | 'ok'> {

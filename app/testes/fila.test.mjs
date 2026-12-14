@@ -125,3 +125,14 @@ test('o que é recusa e o que é para tentar de novo', () => {
   assert.equal(recusaDefinitiva(400, 'ERR_NOT_AUTHENTICATED'), false);
   for (const s of [0, 401, 403, 429, 500, 503]) assert.equal(recusaDefinitiva(s, ''), false);
 });
+
+test('"Parei no caminho" mantém o passo anterior e o automático não passa por cima', () => {
+  const f = enfileirar(enfileirar([], item('on_the_way')), item('stopped', { nota: 'pneu furou' }));
+  assert.deepEqual(nomes(f), ['on_the_way', 'stopped']);
+  assert.deepEqual(nomes(enfileirar(f, item('finished'))), ['on_the_way', 'finished']);
+  const meu = { rsvp: 'confirmed', readiness: 'preparing', readiness_updated_at: null, distance_km: null };
+  const r = comFila(meu, [...f, item('finished', { auto: true })]);
+  assert.equal(r.readiness, 'on_the_way');
+  assert.equal(r.stop_note, 'pneu furou');
+  assert.equal(comFila(r, [item('arrived')]).stopped_at, null);
+});

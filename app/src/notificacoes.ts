@@ -22,7 +22,15 @@ export const ACOES = [
   { identifier: 'on_the_way', buttonTitle: 'A caminho' },
   { identifier: 'cannot_go', buttonTitle: 'Não vou' },
 ] as const;
-const STATUS = new Set<string>(ACOES.map((a) => a.identifier));
+
+/** "Já finalizou?", no término previsto (SPEC P11). "Ainda não" só tira o aviso. */
+export const CATEGORIA_FIM = 'finish_check';
+const ACAO_AINDA_NAO = 'still_out';
+export const ACOES_FIM = [
+  { identifier: 'finished', buttonTitle: 'Finalizei' },
+  { identifier: ACAO_AINDA_NAO, buttonTitle: 'Ainda não' },
+] as const;
+const STATUS = new Set<string>([...ACOES.map((a) => a.identifier), 'finished']);
 
 /** Convite para evento: os 3 botões de RSVP. O identifier vira o RSVP (sem o prefixo). */
 export const CANAL_CONVITE = 'invites';
@@ -47,6 +55,7 @@ export const CANAL_GRUPO = 'group';
 const LOCAIS: Record<string, { categoria?: string; canal: string; prioridade: Notifications.AndroidNotificationPriority; porEvento?: boolean }> = {
   readiness: { categoria: CATEGORIA, canal: CANAL, prioridade: Notifications.AndroidNotificationPriority.MAX },
   event_invite: { categoria: CATEGORIA_CONVITE, canal: CANAL_CONVITE, prioridade: Notifications.AndroidNotificationPriority.HIGH },
+  finish_check: { categoria: CATEGORIA_FIM, canal: CANAL, prioridade: Notifications.AndroidNotificationPriority.HIGH },
   status_update: { canal: CANAL_GRUPO, prioridade: Notifications.AndroidNotificationPriority.DEFAULT, porEvento: true },
 };
 
@@ -92,6 +101,7 @@ export async function garantirCanalECategoria(): Promise<void> {
     lista.map((a) => ({ identifier: a.identifier, buttonTitle: a.buttonTitle, options: { opensAppToForeground: !!a.abre } }));
   await Notifications.setNotificationCategoryAsync(CATEGORIA, botoes(ACOES));
   await Notifications.setNotificationCategoryAsync(CATEGORIA_SAIDA, botoes([{ identifier: ACAO_NAO_SAI, buttonTitle: 'Ainda não saí' }]));
+  await Notifications.setNotificationCategoryAsync(CATEGORIA_FIM, botoes(ACOES_FIM));
   await Notifications.setNotificationCategoryAsync(CATEGORIA_CONVITE, botoes(ACOES_CONVITE));
   await Notifications.setNotificationCategoryAsync(CATEGORIA_CONVITE_OBRIGATORIO,
     botoes([{ identifier: ACAO_VER_OBRIGATORIOS, buttonTitle: 'Vou', abre: true }, ...ACOES_CONVITE.slice(1)]));
@@ -268,6 +278,10 @@ export async function responderAcao(
   resposta: Notifications.NotificationResponse,
   origem: Origem,
 ): Promise<boolean> {
+  if (resposta.actionIdentifier === ACAO_AINDA_NAO) {
+    await Notifications.dismissNotificationAsync(resposta.notification.request.identifier);
+    return true;
+  }
   // "Ainda não saí" desfaz a saída automática (P19)
   const acao = resposta.actionIdentifier === ACAO_NAO_SAI ? 'preparing' : resposta.actionIdentifier;
   const convite = RSVP.has(acao);

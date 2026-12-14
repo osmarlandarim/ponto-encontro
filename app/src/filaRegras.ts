@@ -1,6 +1,6 @@
 // Fila de status sem internet (SPEC 13): só as regras, sem nada do celular,
 // para testar com `npm test`. A ligação com o app fica em fila.ts.
-import type { Prontidao, Rsvp } from './status';
+import type { Marcacao, Prontidao, Rsvp } from './status';
 
 export interface Item {
   id: string;
@@ -8,22 +8,26 @@ export interface Item {
   evento: string;
   /** atrasado: botão "Saí atrasado" (depart_late), que também confirma a pessoa. */
   tipo: 'status' | 'atrasado';
-  status: Prontidao;
+  status: Marcacao;
   km: number | null;
+  /** Recado do "Parei no caminho". */
+  nota?: string | null;
   /** Marcado pela localização (P19): o servidor só aceita se for para a frente. */
   auto: boolean;
   quando: string;
 }
 
+const termina = (s: Marcacao) => s === 'finished' || s === 'stopped';
+
 /**
  * Junta um status novo à fila. O toque da pessoa troca o que ainda não saiu
- * daquele evento: só o último vale. "Finalizei" é a exceção, porque o banco
- * exige passar antes por "A caminho" ou "No ponto" (R-ST3).
+ * daquele evento: só o último vale. "Finalizei" e "Parei no caminho" são a
+ * exceção, porque o banco exige passar antes por "A caminho" ou "No ponto" (R-ST3).
  */
 export function enfileirar(fila: Item[], novo: Item): Item[] {
   if (novo.auto) return [...fila, novo];
   return [
-    ...fila.filter((i) => i.evento !== novo.evento || (novo.status === 'finished' && i.status !== 'finished')),
+    ...fila.filter((i) => i.evento !== novo.evento || (termina(novo.status) && !termina(i.status))),
     novo,
   ];
 }
@@ -34,9 +38,11 @@ interface MeuStatus {
   readiness_updated_at: string | null;
   readiness_source?: 'user' | 'timeout' | 'system' | 'geofence';
   distance_km: number | null;
+  stopped_at?: string | null;
+  stop_note?: string | null;
 }
 
-const ANTES_DO_AUTO: Partial<Record<Prontidao, Prontidao[]>> = {
+const ANTES_DO_AUTO: Partial<Record<Marcacao, Prontidao[]>> = {
   on_the_way: ['preparing'],
   arrived: ['pending', 'preparing', 'on_the_way', 'no_response'],
   finished: ['on_the_way', 'arrived'],
@@ -45,7 +51,8 @@ const ANTES_DO_AUTO: Partial<Record<Prontidao, Prontidao[]>> = {
 /** Como fica a minha linha depois do que está na fila (para mostrar na tela). */
 export function comFila<T extends MeuStatus>(meu: T, itens: Item[]): T {
   return itens.reduce((p, i) => {
-    if (i.auto && !(p.readiness && ANTES_DO_AUTO[i.status]?.includes(p.readiness))) return p;
+    if (i.status === 'stopped') return { ...p, stopped_at: i.quando, stop_note: i.nota ?? null };
+    if (i.auto && !(p.readiness && !p.stopped_at && ANTES_DO_AUTO[i.status]?.includes(p.readiness))) return p;
     return {
       ...p,
       rsvp: i.tipo === 'atrasado' ? 'confirmed' : p.rsvp,
@@ -53,6 +60,8 @@ export function comFila<T extends MeuStatus>(meu: T, itens: Item[]): T {
       readiness_updated_at: i.quando,
       readiness_source: i.auto ? 'geofence' : 'user',
       distance_km: i.status === 'finished' ? i.km ?? p.distance_km : null,
+      stopped_at: null,
+      stop_note: null,
     };
   }, meu);
 }

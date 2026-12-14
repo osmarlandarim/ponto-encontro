@@ -259,10 +259,13 @@ export default function NovoEvento() {
         {prazoPara(antecedencia)} min para responder.
       </Texto>
 
-      <Secao>Duração estimada</Secao>
+      <Secao>Duração prevista</Secao>
       <View style={{ flexDirection: 'row', gap: esp[2], flexWrap: 'wrap' }}>
         {(DURACOES.includes(duracao) ? DURACOES : [...DURACOES, duracao].sort((a, b) => a - b)).map((h) => <Chip key={h} texto={`${String(h).replace('.', ',')} h`} selecionado={duracao === h} onPress={() => setDuracao(h)} />)}
       </View>
+      <Texto estilo="legenda" suave>
+        É só uma previsão. O evento encerra quando todos finalizarem, quando você encerrar ou, no máximo, 6 h depois do previsto.
+      </Texto>
 
       <Secao>Itens obrigatórios</Secao>
       <Texto estilo="legenda" suave>

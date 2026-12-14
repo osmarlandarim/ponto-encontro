@@ -43,6 +43,8 @@ class BancoFalso implements Banco {
   claimDueJobs() { const j = this.jobs; this.jobs = []; return Promise.resolve(j); }
   votacoes = 0;
   runPollTasks() { this.votacoes++; return Promise.resolve(0); }
+  falhaNoFim = false;
+  runEventClosing() { return this.falhaNoFim ? Promise.reject(new Error("boom")) : Promise.resolve(2); }
   runAlert() { return this.falhaNoAlerta ? Promise.reject(new Error("boom")) : Promise.resolve(2); }
   applyTimeout() { return Promise.resolve(1); }
   finishJob(id: string, kind: Job["kind"], erro: string | null) { this.finished.push({ id, kind, erro }); return Promise.resolve(); }
@@ -321,6 +323,26 @@ Deno.test("despachar roda as tarefas das votações", async () => {
   const r = await despachar(b, { prazoMs: 1000 });
   assertEquals(b.votacoes, 1);
   assertEquals(r.votacoes, 0);
+  assertEquals(r.encerramentos, 2);
+});
+
+Deno.test("falha ao encerrar eventos não impede os pushes", async () => {
+  const b = new BancoFalso();
+  b.falhaNoFim = true;
+  const r = await despachar(b, { prazoMs: 1000 });
+  assertEquals(r.encerramentos, 0);
+  assertEquals(b.votacoes, 1);
+});
+
+Deno.test("fim do evento: pergunta só com dados no Android e aviso de quem parou", () => {
+  const p = montarMensagens(entrega({ kind: "finish_check", tokens: ["a", "i"], platforms: ["android", "ios"] }));
+  assertEquals(p[0].title, undefined);
+  assertEquals(p[0].data.titulo, "Já finalizou?");
+  assertEquals(p[1].categoryId, "finish_check");
+  const s = montarConteudo(entrega({ kind: "participant_stopped", subject_name: "Edu", payload: { note: "pneu furou" } }));
+  assertEquals(s.title, "Edu parou no caminho");
+  assertEquals(s.body, 'Pedal: "pneu furou"');
+  assertEquals(montarConteudo(entrega({ kind: "participant_stopped", subject_name: "Edu", payload: null })).body, "Pedal: não vai continuar.");
 });
 
 Deno.test("convite avisa das votações abertas", () => {

@@ -278,9 +278,9 @@ export function Lista({ children }: { children: ReactNode }) {
 }
 
 export function ItemLista({
-  primeiro, nome, url, info, direita, onPress,
+  primeiro, nome, url, info, linhas = 1, direita, onPress,
 }: {
-  primeiro?: boolean; nome: string; url?: string | null; info?: string; direita?: ReactNode; onPress?: () => void;
+  primeiro?: boolean; nome: string; url?: string | null; info?: string; linhas?: number; direita?: ReactNode; onPress?: () => void;
 }) {
   const c = useCores();
   return (
@@ -296,7 +296,7 @@ export function ItemLista({
       <Avatar nome={nome} url={url} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Texto estilo="subtitulo" numberOfLines={1}>{nome}</Texto>
-        {info ? <Texto estilo="legenda" suave numberOfLines={1}>{info}</Texto> : null}
+        {info ? <Texto estilo="legenda" suave numberOfLines={linhas}>{info}</Texto> : null}
       </View>
       {direita}
     </Pressable>

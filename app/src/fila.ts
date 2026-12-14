@@ -8,7 +8,7 @@ import * as Notifications from 'expo-notifications';
 import { armazenamentoSeguro } from './armazenamento';
 import { criarFila, recusaDefinitiva, type Item, type Resultado, type Situacao } from './filaRegras';
 import { mensagemDeErro } from './formato';
-import type { Prontidao } from './status';
+import type { Marcacao } from './status';
 import { sessaoGuardada, supabase } from './supabase';
 
 const CHAVE = 'fila_status';
@@ -36,7 +36,9 @@ const fila = criarFila({
     const relogio = setTimeout(() => corte.abort(), ESPERA_REDE);
     const { data, error, status } = i.tipo === 'atrasado'
       ? await supabase.rpc('depart_late', { p_event: i.evento }).abortSignal(corte.signal)
-      : await supabase.rpc('set_readiness', {
+      : i.status === 'stopped'
+        ? await supabase.rpc('stop_participation', { p_event: i.evento, p_note: i.nota ?? null }).abortSignal(corte.signal)
+        : await supabase.rpc('set_readiness', {
           p_event: i.evento, p_status: i.status,
           ...(i.auto ? { p_auto: true } : { p_distance_km: i.km }),
         }).abortSignal(corte.signal);
@@ -63,14 +65,14 @@ const fila = criarFila({
 let conta = 0;
 
 export async function enviarStatus(
-  evento: string, status: Prontidao, extra: { km?: number | null; auto?: boolean; atrasado?: boolean } = {},
+  evento: string, status: Marcacao, extra: { km?: number | null; auto?: boolean; atrasado?: boolean; nota?: string } = {},
 ): Promise<Resultado> {
   const eu = (await sessaoGuardada())?.user.id;
   if (!eu) return { estado: 'recusado', erro: new Error('Entre na sua conta para marcar o status.') };
   return fila.enviar({
     id: `${Date.now()}-${++conta}`, eu, evento, status,
     tipo: extra.atrasado ? 'atrasado' : 'status',
-    km: extra.km ?? null, auto: !!extra.auto, quando: new Date().toISOString(),
+    km: extra.km ?? null, nota: extra.nota || null, auto: !!extra.auto, quando: new Date().toISOString(),
   });
 }
 

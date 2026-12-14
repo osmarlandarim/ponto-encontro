@@ -1,12 +1,12 @@
 // Selo de status e a escolha dos 4 status (design system: SeloStatus, EscolhaStatus).
 import { Pressable, View } from 'react-native';
 import { Check } from 'lucide-react-native';
-import { ESCOLHIVEIS, STATUS, type Escolhivel, type Prontidao } from '../status';
+import { ESCOLHIVEIS, STATUS, type Escolhivel, type Prontidao, type Situacao } from '../status';
 import { esp, raio, useCores } from '../tema';
 import { Texto } from './ui';
 
 /** Selo com ícone + texto. Com `numero`, mostra o número no lugar do texto (faixa de resumo). */
-export function SeloStatus({ status, numero, texto }: { status: Prontidao; numero?: number; texto?: string }) {
+export function SeloStatus({ status, numero, texto }: { status: Situacao; numero?: number; texto?: string }) {
   const c = useCores();
   const s = STATUS[status];
   const cor = s.cor(c);

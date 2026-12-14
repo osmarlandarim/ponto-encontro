@@ -15,7 +15,9 @@ export type PushKind =
   | "poll_reminder"
   | "poll_result"
   | "poll_tie"
-  | "required_added";
+  | "required_added"
+  | "finish_check"
+  | "participant_stopped";
 
 /** Dados das votações (migration 013) e da lista do que levar (020), no payload. */
 export interface DadosExtras {
@@ -32,6 +34,7 @@ export interface DadosExtras {
   list_done?: number;   // readiness: andamento da lista da pessoa
   list_total?: number;
   missing?: string[];   // readiness: obrigatórios ainda não marcados
+  note?: string;        // participant_stopped: recado de quem parou
 }
 
 /** Uma linha devolvida por claim_push_batch. */
@@ -234,6 +237,22 @@ export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
         sound: "default",
         priority: "high",
       };
+    case "finish_check":
+      return {
+        title: "Já finalizou?",
+        body: `${titulo}: passou do horário previsto. Avise o grupo se você já voltou.`,
+        data: { kind: e.kind, event_id: e.event_id! },
+        sound: "default",
+        categoryId: "finish_check",   // botões Finalizei e Ainda não (app/src/notificacoes.ts)
+      };
+    case "participant_stopped":
+      return {
+        title: `${quem} parou no caminho`,
+        body: e.payload?.note ? `${titulo}: "${e.payload.note}"` : `${titulo}: não vai continuar.`,
+        data: { kind: e.kind, event_id: e.event_id! },
+        sound: "default",
+        priority: "high",
+      };
     case "required_added": {
       const itens = e.payload?.items ?? [];
       return {
@@ -271,11 +290,11 @@ export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
 }
 
 /**
- * No Android vão só com dados (ver soDados): prontidão e convite, para ter os
- * botões; aviso do grupo, para o app trocar a notificação anterior do mesmo
+ * No Android vão só com dados (ver soDados): prontidão, convite e "Já finalizou?",
+ * para ter os botões; aviso do grupo, para o app trocar a notificação anterior do mesmo
  * evento em vez de empilhar uma nova a cada mudança.
  */
-const SO_DADOS_NO_ANDROID = new Set<Entrega["kind"]>(["readiness", "event_invite", "status_update"]);
+const SO_DADOS_NO_ANDROID = new Set<Entrega["kind"]>(["readiness", "event_invite", "status_update", "finish_check"]);
 
 /**
  * Prontidão, convite e aviso do grupo no Android vão só com dados. Com título/corpo o Expo envia uma
