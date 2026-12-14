@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { Check, ExternalLink, Plus, Trophy, Vote } from 'lucide-react-native';
-import { supabase } from '../supabase';
+import { nomeCanal, supabase } from '../supabase';
 import { dia, hora, mensagemDeErro } from '../formato';
 import { infoOpcao, type Votacao } from '../votacoes';
 import { Aviso, Botao, Campo, Cartao, Opcoes, Secao, Texto, type Opcao } from './ui';
@@ -33,7 +33,7 @@ export function Votacoes({ eventoId, inicio, eu, podeVotar, encerrado, agora }: 
 
   // Tempo real: qualquer voto, opção, sugestão ou mudança na votação recarrega
   useEffect(() => {
-    const canal = supabase.channel(`votacoes:${eventoId}`);
+    const canal = supabase.channel(nomeCanal(`votacoes:${eventoId}`));
     for (const tabela of ['polls', 'poll_options', 'poll_suggestions', 'poll_votes']) {
       canal.on('postgres_changes', { event: '*', schema: 'public', table: tabela, filter: `event_id=eq.${eventoId}` }, carregar);
     }

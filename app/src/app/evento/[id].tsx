@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, Linking, Pressable, RefreshControl, View } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { Ban, Bell, BellOff, Flag, HeartPulse, MapPin, Navigation, Pencil, Plus, Share2 } from 'lucide-react-native';
-import { supabase } from '../../supabase';
+import { nomeCanal, supabase } from '../../supabase';
 import { useMeuId } from '../../sessao';
 import { comMeuStatus, encerrado, eventosGuardados, lerEvento, nomeDe, resumo, type Evento, type Participante } from '../../eventos';
 import { contagem, dia, ha, hora, mensagemDeErro } from '../../formato';
@@ -77,7 +77,7 @@ export default function Painel() {
 
   // Tempo real (SPEC 7.4): ao conectar ou reconectar, recarrega tudo.
   useEffect(() => {
-    const canal = supabase.channel(`evento:${id}`)
+    const canal = supabase.channel(nomeCanal(`evento:${id}`))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'event_participants', filter: `event_id=eq.${id}` }, carregar)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'events', filter: `id=eq.${id}` }, carregar)
       .subscribe(() => { carregar(); });   // conectou, reconectou ou falhou: lê do banco

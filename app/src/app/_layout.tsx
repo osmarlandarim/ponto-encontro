@@ -1,7 +1,7 @@
 // Raiz: fontes, tema, sessão, notificações e a pilha de telas.
 import { useEffect } from 'react';
 import { Alert, AppState, Platform } from 'react-native';
-import { Stack, router } from 'expo-router';
+import { Stack, router, usePathname } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
@@ -42,10 +42,20 @@ export default function Raiz() {
   );
 }
 
+let naTela = '';
+/** Abre o painel do evento; se ele já está na tela, não põe outro por cima. */
+function abrirEvento(id: string, confirmar?: '1') {
+  if (naTela !== `/evento/${id}`) router.push({ pathname: '/evento/[id]', params: { id, confirmar } });
+  else if (confirmar) router.setParams({ confirmar });
+}
+
 function Navegacao() {
   const sessao = useSessao();
   const c = useCores();
   const logado = !!sessao;
+
+  const caminho = usePathname();
+  useEffect(() => { naTela = caminho; }, [caminho]);
 
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(c.fundo);
@@ -78,9 +88,9 @@ function Navegacao() {
       if (dados.kind === 'emergency_view') router.push('/emergencia');
       else if (evento && confirmar) {
         Notifications.dismissNotificationAsync(r.notification.request.identifier).catch(() => undefined);   // o botão não tira sozinho
-        router.push({ pathname: '/evento/[id]', params: { id: evento, confirmar: '1' } });
+        abrirEvento(evento, '1');
       } else if (evento) {
-        router.push({ pathname: '/evento/[id]', params: { id: evento } });
+        abrirEvento(evento);
         if (dados.kind === 'required_added') router.push({ pathname: '/lista/[evento]', params: { evento } });
       }
       else if (grupo) router.push({ pathname: '/grupos/[id]', params: { id: grupo } });
@@ -194,7 +204,7 @@ function perguntarFim(eventoId: string, titulo: string) {
     {
       text: 'Finalizar', onPress: async () => {
         await enviarStatus(eventoId, 'finished');
-        router.push({ pathname: '/evento/[id]', params: { id: eventoId } });
+        abrirEvento(eventoId);
       },
     },
   ]);

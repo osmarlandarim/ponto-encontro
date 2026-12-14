@@ -29,3 +29,11 @@ export async function sessaoGuardada(): Promise<Session | null> {
     return null;
   }
 }
+
+let canais = 0;
+/**
+ * Nome único para cada assinatura do tempo real. Com o mesmo nome, o cliente
+ * devolve o canal já aberto, e assinar de novo derruba a tela (o mesmo evento
+ * aberto duas vezes).
+ */
+export const nomeCanal = (base: string) => `${base}:${++canais}`;
