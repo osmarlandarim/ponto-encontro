@@ -2,6 +2,8 @@
 
 > Versão 0.3 · 10/12/2026 · Fonte: `RESUMO-PONTO.md` e migrations `001` a `004`
 >
+> **Indicações com link de afiliado (17/12/2026, P22, pesquisa para versão futura):** as lojas permitem; o Mercado Livre parece não aceitar divulgação em grupos fechados (confirmar com o suporte); afiliado é publicidade para o CONAR; e, se o Ponto ganhar dinheiro, a previsão do tempo precisa de plano pago ou de outra fonte.
+>
 > **Previsão do tempo no painel (17/12/2026, migration `023_previsao_do_tempo.sql`):** a parte 1 da P21. Em evento com pino, o painel mostra o tempo hora a hora do início ao término previsto, com avisos de trovoada, chuva, vento, calor, frio e UV, pela Edge Function `forecast` (Open-Meteo, com cache de 1 h no servidor).
 >
 > **Sugestão para grupos de surf (17/12/2026, P21, não decidida):** previsão das ondas, do vento, da maré e do tempo no evento, previsão de 7 dias dos picos do grupo e aviso ao organizador quando a previsão piora.
@@ -38,7 +40,7 @@ App mobile (iOS e Android) que mostra, em tempo real, em que etapa cada particip
 - Exclusão de conta (LGPD).
 
 ### 2.2 Fora do MVP
-Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS. QR code de emergência (P15). Itens do grupo, "Eu levo" (parte 3 da P16). Previsão do tempo e das ondas para grupos de surf (P21).
+Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS. QR code de emergência (P15). Itens do grupo, "Eu levo" (parte 3 da P16). Previsão do tempo e das ondas para grupos de surf (P21; o tempo no painel já foi feito). Indicações de produtos com link de afiliado no grupo (P22).
 
 > As tabelas `external_connections` e `external_connection_tokens` (Strava) já existem no schema, mas não aparecem na interface no MVP.
 
@@ -662,6 +664,42 @@ Referência visual: o protótipo HTML do painel.
   4. Mínimos do organizador, aviso de piora e troca de pico pela saída do grupo.
 
   **A decidir:** a atividade fica no evento ou no grupo (um grupo de surf sempre surfa); se a maré oficial da Marinha vale o trabalho de importar; o uso comercial (plano pago da fonte de dados); e se outras atividades de mar (kitesurf, SUP, canoa havaiana, pesca) entram junto, porque usam os mesmos dados com mínimos diferentes.
+
+- **P22 — Indicações de produtos com link de afiliado no grupo. Pesquisa (17/12/2026), para uma versão futura; nada feito.** Ideia: o dono ou um admin do grupo divulga produtos do Mercado Livre com o próprio link de afiliado (capacete, câmara reserva, roupa de borracha). O grupo vê dicas de quem conhece o esporte, e quem indica ganha comissão. As lojas permitem isso. O ponto crítico é se o Mercado Livre paga comissão por um link divulgado dentro de um grupo fechado.
+
+  **O que a pesquisa encontrou** (dez/2026; termos mudam, conferir antes de fazer):
+
+  | Tema | O que vale | Efeito no Ponto |
+  |---|---|---|
+  | **Mercado Livre (Afiliados e Criadores)** | Segundo a página oficial de compartilhamento (citada por blogs; a leitura automática foi bloqueada), só valem as redes sociais, os sites e os blogs **pessoais e públicos informados no cadastro**, e **não é permitido divulgar em meios offline ou grupos fechados**. Blogs dizem que grupos de WhatsApp e Telegram valem quando são públicos e cadastrados. Também são proibidos encurtadores e qualquer botão que esconda que o link leva ao Mercado Livre, e comprar pelo próprio link. | **É o maior risco.** Um grupo do Ponto é fechado e não é uma rede social que o afiliado consiga cadastrar, então a comissão pode não ser paga, ou a conta de afiliado pode ser suspensa. **Antes de qualquer código, perguntar ao suporte de afiliados se um app de grupos conta como canal válido.** |
+  | **Google Play** | Produto físico comprado fora do app não paga taxa ao Google. O selo "Contém anúncios" cobre anúncios, não todo conteúdo comercial, mas o desenvolvedor responde pelos afiliados ligados ao app, e declarar errado pode suspender o app. Conteúdo publicado por usuários (UGC) exige: termos aceitos antes de publicar, denúncia dentro do app, bloqueio e moderação. | Na dúvida, declarar "Contém anúncios". Uma indicação publicada por admin é UGC: precisa de denúncia, remoção e termos. |
+  | **App Store** | Produto físico usado fora do app é comprado por fora (guideline 3.1.3(e)), sem a compra dentro do app. UGC (1.2) exige filtro, denúncia e bloqueio. | Igual ao Google: os mesmos recursos de denúncia e remoção. |
+  | **CONAR (guia de influenciadores, maio/2026)** | Link de afiliado e cupom comissionado **são publicidade** e precisam ser identificados de forma clara, ostensiva e imediata. O guia não é lei, mas o Procon e o Código de Defesa do Consumidor cobram transparência. | O app põe o selo sozinho: "Publicidade · link de afiliado de {nome}". Quem publica não tem como esconder. |
+  | **Open-Meteo (previsão do tempo, P21)** | A API gratuita é só para uso **não comercial** (definição da Creative Commons), com até 10 mil chamadas por dia. O uso comercial exige um plano pago (Standard ou acima). Os dados em si são CC BY 4.0. | Se o **Ponto** ganhar comissão, o app vira comercial e a previsão precisa mudar (abaixo). Se só os admins ganham e o Ponto não recebe nada, fica numa zona cinzenta: perguntar à Open-Meteo. |
+  | **LGPD** | Registrar quem clicou em quê é dado pessoal com finalidade comercial. | Não contar cliques por pessoa; a contagem fica no painel do Mercado Livre de quem indicou. |
+
+  **Duas formas, conforme a resposta do Mercado Livre:**
+  - **A) Indicação simples, sem afiliado.** Admins indicam produtos com o link normal. Não depende do Mercado Livre, ninguém ganha comissão e o Ponto continua não comercial (a previsão segue grátis). Ainda é UGC, então a denúncia e a remoção são obrigatórias. É o caminho seguro para começar.
+  - **B) Com link de afiliado.** Só se o Mercado Livre confirmar por escrito que o canal vale. A marcação "É link de afiliado" é obrigatória na publicação e gera o selo de publicidade. Os termos do Ponto passam a falar de publicidade feita por usuários.
+
+  **Desenho proposto (vale para A e B):**
+  - **Onde:** aba "Indicações" na tela do grupo. Fica fora do painel do evento, para não misturar venda com o encontro. Opcional: na lista do que levar (P16), um item como "Capacete" mostra "O grupo indica: ..." quando o grupo tiver uma indicação ligada a ele.
+  - **Quem publica:** dono e admins do grupo (`private.require_group_admin`, da 004), no máximo 30 indicações ativas por grupo. Membros só veem.
+  - **Campos:** título (até 80), link (aceita só `mercadolivre.com.br`, `produto.mercadolivre.com.br` e o encurtador oficial `meli.la`, sem outros encurtadores), comentário de quem indica (até 280), item da lista ligado (opcional) e `is_affiliate`. Sem preço guardado: o preço muda, e um preço velho engana. O app mostra "Ver preço no Mercado Livre".
+  - **Cartão:** título, comentário, quem indicou e, se for afiliado, o selo "Publicidade · link de afiliado de {nome}". O botão diz "Abrir no Mercado Livre" e mostra o domínio.
+  - **Moderação (exigida pelas lojas):** aceitar os termos antes da primeira publicação; "Denunciar" em cada cartão; o dono e os admins removem; uma indicação denunciada por 3 membros fica escondida até alguém revisar; o membro pode esconder as indicações do grupo para si.
+  - **Sem push** de produto. No máximo um ponto na aba quando há indicação nova. Avisar sobre produto no celular parece spam e tira a confiança nos avisos do encontro.
+  - **Banco (esboço):** `group_recommendations` (grupo, autor, título, url, nota, `is_affiliate`, item da lista, `created_at`, `removed_at`, `removed_by`) e `recommendation_reports` (indicação, quem denunciou, motivo). RLS: membros leem; escrita por RPC com `private.require_group_admin`. Saída do grupo ou exclusão de conta (10.3) apaga as indicações da pessoa.
+
+  **Previsão do tempo, se o Ponto passar a ganhar dinheiro.** Opções, nesta ordem:
+  1. Plano pago da Open-Meteo (ver o preço em open-meteo.com/en/pricing).
+  2. Outra fonte gratuita que aceite uso comercial, com atribuição. A candidata é a API do instituto meteorológico da Noruega (api.met.no), que exige identificação no User-Agent e tem limite de uso; conferir os termos.
+  3. Hospedar a própria Open-Meteo (o código é aberto), o que pede um servidor e manutenção.
+  4. Desligar a previsão. Dá para fazer sem atualizar o app: a função `forecast` passa a responder `{ "estado": "passou" }` para todos (por exemplo, com uma variável `FORECAST_DESLIGADA`), e o card some nos apps de hoje.
+
+  **Antes de decidir:** (1) perguntar ao suporte de afiliados do Mercado Livre se um app de grupos fechados vale como canal; (2) decidir quem ganha: só os admins (B), o Ponto (aí a previsão muda) ou ninguém (A); (3) escrever os termos de uso para conteúdo publicado e a parte de publicidade da política de privacidade.
+
+  Fontes consultadas: [Mercado Livre: compartilhamento de afiliados](https://www.mercadolivre.com.br/l/afiliados-compartilhamento-de-publicacao) (citada em [Hunter Hub](https://hunterhub.com.br/blog/programa-de-afiliados-mercado-livre-como-funciona-comissao-afiliados-ml/) e [Afiliados Mercado Livre](https://afiliadosmercadolivre.com/onde-divulgar-link-afiliado-mercado-livre/)); [Google Play: declaração de anúncios](https://support.google.com/googleplay/android-developer/answer/9859455) e [conteúdo de usuários](https://support.google.com/googleplay/android-developer/answer/9876937); [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/); [Migalhas: guia CONAR 2026](https://www.migalhas.com.br/depeso/456124/guia-conar-2026-o-que-todo-influenciador-precisa-saber-agora) e [UAI: link de afiliado é publicidade](https://www.uai.com.br/networking-e-negocios/2026/09/23/ganha-comissao-com-link-de-afiliado-para-o-conar-isso-ja-e-publicidade/); [Open-Meteo: termos](https://open-meteo.com/en/terms) e [preços](https://open-meteo.com/en/pricing).
 
 ## 15. Plano de testes
 
