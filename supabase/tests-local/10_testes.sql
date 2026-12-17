@@ -1154,4 +1154,17 @@ select pg_temp.ok((select count(*)=0 from emergency_info where user_id='00000000
 select pg_temp.ok((select count(*)=0 from packing_templates where user_id='00000000-0000-0000-0000-00000000000a') and (select count(*)=0 from event_packing_items where user_id='00000000-0000-0000-0000-00000000000a') and (select count(*)=0 from event_required_checks where user_id='00000000-0000-0000-0000-00000000000a'), 'excluir a conta apaga as listas');
 select pg_temp.ok((select status='cancelled' from events where title='Pedal do grupo'), 'evento futuro de A cancelado');
 
+-- ===== Previsão do tempo (023, P21): o cache é só do servidor =====
+insert into forecast_cache (lat, lon, payload) values (-25.45, -49.25, '{"hourly":{"time":[]}}');
+select pg_temp.ok((select count(*)=1 from forecast_cache), 'forecast_cache guarda por ponto da grade');
+select pg_temp.expect_err($$insert into forecast_cache (lat, lon, payload) values (91, 0, '{}')$$, '%check constraint%');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000d',false);
+set role authenticated;
+select pg_temp.expect_err($$select * from forecast_cache$$, '%permission denied%');
+select pg_temp.expect_err($$insert into forecast_cache (lat, lon, payload) values (0, 0, '{}')$$, '%permission denied%');
+reset role;
+set role anon;
+select pg_temp.expect_err($$select * from forecast_cache$$, '%permission denied%');
+reset role;
+
 \echo TODOS OS TESTES PASSARAM

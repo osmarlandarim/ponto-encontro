@@ -16,6 +16,7 @@ import { EscolhaStatus, SeloStatus } from '../../componentes/status';
 import { CartaoLista, confirmarObrigatorios, confirmarSaida } from '../../componentes/lista';
 import { Finalizei, FolhaEncerrar, ParouNoCaminho, ResumoFim } from '../../componentes/fim';
 import { Votacoes } from '../../componentes/votacoes';
+import { CartaoPrevisao } from '../../componentes/previsao';
 import { carregarLista, useLista } from '../../lista';
 import { esp, raio, useCores } from '../../tema';
 import {
@@ -303,6 +304,8 @@ export default function Painel() {
           <CartaoLista evento={id} itens={levar} />
         </View>
       ) : null}
+
+      {!fim && !cancelado ? <CartaoPrevisao evento={evento} /> : null}
 
       <Participantes evento={evento} agora={agora} eu={eu} />
 

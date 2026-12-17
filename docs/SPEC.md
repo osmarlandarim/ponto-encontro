@@ -2,6 +2,8 @@
 
 > Versão 0.3 · 10/12/2026 · Fonte: `RESUMO-PONTO.md` e migrations `001` a `004`
 >
+> **Previsão do tempo no painel (17/12/2026, migration `023_previsao_do_tempo.sql`):** a parte 1 da P21. Em evento com pino, o painel mostra o tempo hora a hora do início ao término previsto, com avisos de trovoada, chuva, vento, calor, frio e UV, pela Edge Function `forecast` (Open-Meteo, com cache de 1 h no servidor).
+>
 > **Sugestão para grupos de surf (17/12/2026, P21, não decidida):** previsão das ondas, do vento, da maré e do tempo no evento, previsão de 7 dias dos picos do grupo e aviso ao organizador quando a previsão piora.
 >
 > **Saída do grupo (17/12/2026, migration `022_saida_do_grupo.sql`):** depois de "No ponto", o celular vigia 1 km em volta do ponto; quando o organizador ou um admin sai, ou metade de quem chegou, quem ainda não chegou é avisado, e quem chega depois vê "O grupo saiu há 10 min" (R-26, 9.1.4).
@@ -442,7 +444,7 @@ O histórico de status e as participações passadas são mantidos, ligados ao p
 | T5 | Criar / editar evento | Título, data e hora, ponto de encontro (nome e link do mapa, ou um pino), antecedência do alerta, prazo para responder, duração prevista (padrão 6 h) e política de timeout (padrão: só sinalizar). Durante o pedal, só a duração pode mudar. |
 | T6 | Convidar | Escolher um grupo e/ou amigos (com busca), mais o link, o botão de compartilhar (WhatsApp em destaque) e copiar link. Aparece depois de criar o evento e no painel para o organizador, até o início. |
 | T7 | Convite recebido | Dados do evento e os botões Confirmado, Talvez e Recusado. |
-| T8 | Painel do evento | Cabeçalho (título, horário, contagem regressiva, local com botões de Google Maps e Waze), resumo, lista por status em tempo real (avatar, nome, status, há quanto tempo) e seções "Talvez" e "Fora da contagem". Sino no cabeçalho para silenciar os avisos do grupo deste evento (9.1.2). Depois do prazo, botão "Saí atrasado" para quem ainda não está a caminho. Saída do grupo (R-26): faixa "O grupo saiu do ponto às {HH:mm} · há {tempo}", com quem saiu e, para quem ainda não chegou, "Combine com o grupo onde encontrar no caminho"; e, a partir do alerta e até o grupo sair, botão "Grupo saiu" em Organização (organizador, dono e admins do grupo, confirmados). Para quem está na rua: "Finalizei" e "Parei no caminho" (com recado). Depois do início, "Adiar a previsão em 1 h" (organizador) e "Encerrar evento" (organizador, dono e admins do grupo), que abre a lista de quem ainda não finalizou, com uma chave para cada pessoa que chegou bem. Encerrado: "Encerrado às {HH:mm} por {nome}", o resumo (finalizaram, pararam, sem confirmação), a lista e, para quem ficou "Sem confirmação", "E você, finalizou?" por 24 h. |
+| T8 | Painel do evento | Cabeçalho (título, horário, contagem regressiva, local com botões de Google Maps e Waze), resumo, lista por status em tempo real (avatar, nome, status, há quanto tempo) e seções "Talvez" e "Fora da contagem". Sino no cabeçalho para silenciar os avisos do grupo deste evento (9.1.2). Em evento com pino, card "Previsão do tempo" do início ao término previsto (P21, migration 023). Depois do prazo, botão "Saí atrasado" para quem ainda não está a caminho. Saída do grupo (R-26): faixa "O grupo saiu do ponto às {HH:mm} · há {tempo}", com quem saiu e, para quem ainda não chegou, "Combine com o grupo onde encontrar no caminho"; e, a partir do alerta e até o grupo sair, botão "Grupo saiu" em Organização (organizador, dono e admins do grupo, confirmados). Para quem está na rua: "Finalizei" e "Parei no caminho" (com recado). Depois do início, "Adiar a previsão em 1 h" (organizador) e "Encerrar evento" (organizador, dono e admins do grupo), que abre a lista de quem ainda não finalizou, com uma chave para cada pessoa que chegou bem. Encerrado: "Encerrado às {HH:mm} por {nome}", o resumo (finalizaram, pararam, sem confirmação), a lista e, para quem ficou "Sem confirmação", "E você, finalizou?" por 24 h. |
 | T9 | Sheet de status | Os 4 status grandes e "Finalizei" (com campo de km opcional) quando permitido. |
 | T10 | Configurações | Perfil (foto da galeria ou da câmera, cortada em quadrado e reduzida para 512 px; nome; "X amigos · Y grupos", que abre a aba correspondente de Pessoas), trocar senha, contas vinculadas, notificações (teste de push, chave "Avisos do grupo"), dados de emergência (`emergencia/`: contatos, saúde, quem pode ver e quem abriu), excluir conta e sair. No painel (T8), a seção "Emergência" lista quem eu posso abrir agora e abre `emergencia/ver` depois de confirmar, com botões de ligar (SAMU 192, Bombeiros 193 e os contatos). |
 | T11 | Permissão de notificação | Explicação antes do pedido do sistema. |
@@ -607,7 +609,7 @@ Referência visual: o protótipo HTML do painel.
      - **Limite:** protege a tela de quem pegar o celular desbloqueado. Não protege a conta de quem descobrir a senha.
   2. **Entrar sem senha (passkey).** A digital substitui a senha, inclusive em celular novo. Depende do **domínio definitivo** (se ele mudar, as passkeys deixam de funcionar). Em dez/2026 o Supabase trata o recurso como experimental e não documenta o uso em React Native. Reavaliar depois do domínio; antes disso, o login com Google (10.1) resolve melhor o primeiro acesso.
 
-- **P21 — Grupo de surf: previsão das ondas e do tempo. Sugestão (17/12/2026), não decidida.** No surf, a pergunta antes do encontro não é só "quem vai", mas "vai ter onda?". Hoje cada um olha um site de previsão e a conversa volta para o WhatsApp ("tá flat", "o vento virou", "bora pro outro pico"). A ideia é o evento mostrar as condições do pico na hora marcada, para o grupo decidir no próprio app.
+- **P21 — Grupo de surf: previsão das ondas e do tempo. Sugestão (17/12/2026); a parte 1 (tempo no painel) foi feita na migration 023.** No surf, a pergunta antes do encontro não é só "quem vai", mas "vai ter onda?". Hoje cada um olha um site de previsão e a conversa volta para o WhatsApp ("tá flat", "o vento virou", "bora pro outro pico"). A ideia é o evento mostrar as condições do pico na hora marcada, para o grupo decidir no próprio app.
 
   **Exemplo.** O grupo "Surf de quinta" marca 6:00 na Praia Brava. Na véspera, o painel mostra:
 
@@ -644,7 +646,17 @@ Referência visual: o protótipo HTML do painel.
   - **Vale para o pedal também:** a parte do tempo (chuva, vento e calor na hora do encontro) é útil em qualquer evento com pino. Pode ser a primeira entrega, sem nada de mar.
 
   **Ordem sugerida.**
-  1. Card de tempo no painel para qualquer evento com pino (Open-Meteo, Edge Function com cache).
+  1. Card de tempo no painel para qualquer evento com pino (Open-Meteo, Edge Function com cache). **Feito (17/12/2026, migration 023):**
+     - **Servidor:** Edge Function `forecast` (POST `{ event_id }`, com o JWT da pessoa). Ela lê o evento como a pessoa, então só quem participa vê. Busca na Open-Meteo a previsão de 16 dias do pino arredondado a 0,05° (~5 km) e a guarda em `forecast_cache` (uma linha por ponto da grade, só `service_role`). A previsão guardada vale 1 h; se a Open-Meteo falhar, a última busca serve por até 12 h. Devolve só as horas do início ao término previsto, no máximo 10 linhas: um encontro de 24 h aparece de 3 em 3 h. Estados: `ok`, `sem_pino`, `longe` (mais de 16 dias, com a data em que a previsão aparece) e `passou`. O recorte fica em `functions/_shared/previsao.ts`.
+     - **App:** card "Previsão do tempo" no painel (T8), em evento com pino, marcado e ainda não encerrado. Mostra:
+       - um resumo, por exemplo "Parcialmente nublado · 18 a 27 °C · chuva até 30% · vento até 12 km/h NO";
+       - avisos de trovoada, chuva provável (60% ou mais, ou 2 mm/h), rajada de 50 km/h ou mais, sensação de 32 °C ou mais, sensação de 8 °C ou menos e UV 8 ou mais (só de dia);
+       - as horas lado a lado (ícone, temperatura, chuva e vento com a direção);
+       - o nascer e o pôr do sol;
+       - a fonte e a hora da atualização;
+       - com mais de 7 dias de antecedência, um aviso de que a previsão ainda pode mudar.
+       Ele fica 30 min na memória do celular e é buscado de novo se o evento mudar de lugar ou de horário. As regras ficam em `src/previsaoRegras.ts`, e o card em `src/componentes/previsao.tsx`. Sem rede, o card mostra "Tentar de novo"; o resto do painel funciona igual.
+     - **Ainda não:** a previsão no texto do push de prontidão e no convite.
   2. Atividade `surf` com ondas, vento terral ou maral, água e maré aproximada.
   3. Picos do grupo e tela "Previsão" de 7 dias.
   4. Mínimos do organizador, aviso de piora e troca de pico pela saída do grupo.
@@ -668,7 +680,9 @@ Referência visual: o protótipo HTML do painel.
 
 - **Saída do grupo (022):** metade de quem chegou (1 de 3 não basta, 2 de 3 sim); líder que sai; botão "Grupo saiu" de admin (membro recebe `ERR_NOT_ORGANIZER`, antes do alerta `ERR_TOO_EARLY`); uma saída por pessoa e nenhuma depois que o grupo saiu; aviso só para quem não chegou; `group_departed_late` para quem chega depois e descarte do aviso anterior; evento cancelado sem aviso.
 
-> As migrations `003` a `022` são validadas com um roteiro SQL equivalente (357 verificações) num Postgres 17 com uma imitação mínima do Supabase. O roteiro está em [`supabase/tests-local/`](../supabase/tests-local/README.md). Falta transformar o roteiro em pgTAP e rodar no Supabase de verdade.
+- **Previsão do tempo (023):** `forecast_cache` só para `service_role` (`authenticated` e `anon` não leem nem gravam) e coordenada dentro da faixa.
+
+> As migrations `003` a `023` são validadas com um roteiro SQL equivalente (362 verificações) num Postgres 17 com uma imitação mínima do Supabase. O roteiro está em [`supabase/tests-local/`](../supabase/tests-local/README.md). Falta transformar o roteiro em pgTAP e rodar no Supabase de verdade.
 
 ### 15.2 Worker (Deno test, com o Expo Push simulado)
 
@@ -679,7 +693,7 @@ Referência visual: o protótipo HTML do painel.
 - Recupera jobs e entregas travados.
 
 ### 15.3 App
-- Testes unitários: fila offline, regras do fim do evento (`testes/fim.test.mjs`) e cercas, inclusive a de saída do ponto (`testes/cercas.test.mjs`), feitas (`npm test` em `app/`, com o `node --test`). Faltam o cálculo do resumo nas duas políticas e a formatação por fuso.
+- Testes unitários: fila offline, regras do fim do evento (`testes/fim.test.mjs`) e cercas, inclusive a de saída do ponto (`testes/cercas.test.mjs`), e previsão do tempo (`testes/previsao.test.mjs`: o recorte das horas da Edge Function, com fusos de meia hora, e os textos e avisos do card), feitas (`npm test` em `app/`, com o `node --test`). Faltam o cálculo do resumo nas duas políticas e a formatação por fuso.
 - E2E (Maestro): login por e-mail → criar evento → abrir convite em outro usuário → confirmar → mudar status → ver no painel.
 
 ### 15.4 Prova de conceito em aparelho real (antes de tudo)
@@ -698,7 +712,7 @@ O resultado decide entre a seção 9.2 e o plano B.
 1. Prova de conceito de notificação (seção 15.4), em 1 a 2 dias.
 2. Projeto Supabase de teste: rodar `001` a `003` e escrever os testes pgTAP (seção 15.1).
 3. Telas T1–T8 com dados reais.
-4. Edge Functions `dispatch-jobs` e `delete-account`, e os crons.
+4. Edge Functions `dispatch-jobs`, `delete-account` e `forecast`, e os crons.
 5. Página web do convite e deep links.
 6. Teste com um grupo real de pedal (4 encontros) e ajustes.
 7. Consulta de nome (INPI, lojas, domínio) e publicação.

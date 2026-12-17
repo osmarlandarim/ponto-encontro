@@ -76,15 +76,15 @@ Em **Project Settings → API Keys** (ou **API**):
 
 ## 7. Publicar as Edge Functions e ligar os crons
 
-As funções ficam em `supabase/functions`: `dispatch-jobs` (alertas, timeouts e envio de push), `push-receipts` (recibos do Expo) e `delete-account` (exclusão de conta).
+As funções ficam em `supabase/functions`: `dispatch-jobs` (alertas, timeouts e envio de push), `push-receipts` (recibos do Expo) `delete-account` (exclusão de conta) e `forecast` (previsão do tempo do evento, pela Open-Meteo).
 
 ```powershell
-npx supabase functions deploy dispatch-jobs push-receipts delete-account --use-api --no-verify-jwt --remote --yes
+npx supabase functions deploy dispatch-jobs push-receipts delete-account forecast --use-api --no-verify-jwt --remote --yes
 powershell -File supabase\scripts\configurar-cron.ps1 -ProjectRef <ref>
 ```
 
 - `--use-api` empacota no servidor do Supabase, sem Docker.
-- `--no-verify-jwt`: cada função faz a própria checagem. As do cron conferem o cabeçalho `x-cron-secret`, e a `delete-account` valida o JWT do usuário.
+- `--no-verify-jwt`: cada função faz a própria checagem. As do cron conferem o cabeçalho `x-cron-secret`, e a `delete-account` e a `forecast` validam o JWT do usuário.
 - O script gera um segredo aleatório e grava o mesmo valor no segredo `CRON_SECRET` das funções e no Vault do banco (`ponto_cron_secret`, junto com `ponto_project_url`). O valor não aparece na tela. Rodar de novo troca o segredo nos dois lugares.
 - Os crons vêm da migration `006_crons.sql`: `dispatch-jobs` a cada minuto, `push-receipts` a cada 15 minutos e uma limpeza diária do histórico do cron.
 
