@@ -2,6 +2,8 @@
 
 > Versão 0.3 · 10/12/2026 · Fonte: `RESUMO-PONTO.md` e migrations `001` a `004`
 >
+> **Sugestão para grupos de surf (17/12/2026, P21, não decidida):** previsão das ondas, do vento, da maré e do tempo no evento, previsão de 7 dias dos picos do grupo e aviso ao organizador quando a previsão piora.
+>
 > **Saída do grupo (17/12/2026, migration `022_saida_do_grupo.sql`):** depois de "No ponto", o celular vigia 1 km em volta do ponto; quando o organizador ou um admin sai, ou metade de quem chegou, quem ainda não chegou é avisado, e quem chega depois vê "O grupo saiu há 10 min" (R-26, 9.1.4).
 >
 > **Fim do evento (14/12/2026, migration `021_fim_do_evento.sql`):** a duração virou previsão, e o evento encerra quando todos finalizam, quando alguém encerra ou no prazo máximo (R-17 e P11).
@@ -34,7 +36,7 @@ App mobile (iOS e Android) que mostra, em tempo real, em que etapa cada particip
 - Exclusão de conta (LGPD).
 
 ### 2.2 Fora do MVP
-Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS. QR code de emergência (P15). Itens do grupo, "Eu levo" (parte 3 da P16).
+Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS. QR code de emergência (P15). Itens do grupo, "Eu levo" (parte 3 da P16). Previsão do tempo e das ondas para grupos de surf (P21).
 
 > As tabelas `external_connections` e `external_connection_tokens` (Strava) já existem no schema, mas não aparecem na interface no MVP.
 
@@ -604,6 +606,50 @@ Referência visual: o protótipo HTML do painel.
      - **Como fazer:** `expo-local-authentication`, sem mudança no servidor. É um módulo nativo, então precisa de **APK novo**. Testar em aparelho real a passagem da digital para o PIN.
      - **Limite:** protege a tela de quem pegar o celular desbloqueado. Não protege a conta de quem descobrir a senha.
   2. **Entrar sem senha (passkey).** A digital substitui a senha, inclusive em celular novo. Depende do **domínio definitivo** (se ele mudar, as passkeys deixam de funcionar). Em dez/2026 o Supabase trata o recurso como experimental e não documenta o uso em React Native. Reavaliar depois do domínio; antes disso, o login com Google (10.1) resolve melhor o primeiro acesso.
+
+- **P21 — Grupo de surf: previsão das ondas e do tempo. Sugestão (17/12/2026), não decidida.** No surf, a pergunta antes do encontro não é só "quem vai", mas "vai ter onda?". Hoje cada um olha um site de previsão e a conversa volta para o WhatsApp ("tá flat", "o vento virou", "bora pro outro pico"). A ideia é o evento mostrar as condições do pico na hora marcada, para o grupo decidir no próprio app.
+
+  **Exemplo.** O grupo "Surf de quinta" marca 6:00 na Praia Brava. Na véspera, o painel mostra:
+
+  | Hora | Ondas | Vento | Maré | Tempo |
+  |---|---|---|---|---|
+  | 6:00 | 1,2 m · 11 s · SE | 6 km/h terral | enchendo (cheia às 8:40) | 21 °C, sem chuva |
+  | 8:00 | 1,1 m · 11 s · SE | 18 km/h maral | quase cheia | 24 °C, nublado |
+
+  Água a 19 °C: "long john ou 3/2". Nascer do sol às 5:12. O resumo diz: "Melhor janela: 6:00 às 7:30, antes do vento virar". O push de prontidão leva a mesma linha: "Brava: 1,2 m · 11 s · terral · maré enchendo".
+
+  **O que mostrar no evento** (card "Condições", para a janela do início até o término previsto, hora a hora):
+  - **Ondulação:** altura, período e direção do swell, separados do mar de vento (onda curta e bagunçada).
+  - **Vento:** velocidade, rajada e direção, classificada como **terral**, **maral** ou **lateral** em relação à orientação da praia. Por isso o pico guarda para onde a praia está virada.
+  - **Maré:** horários de cheia e seca e se está enchendo ou vazando. Muitos picos só funcionam em certa maré.
+  - **Tempo:** chuva, temperatura, nuvens e **alerta de tempestade com raios**, que é motivo para sair da água.
+  - **Água:** temperatura, com a sugestão de roupa (sem roupa, lycra, long john, 3/2 ou 4/3).
+  - **Sol:** nascer e pôr do sol, para quem marca a primeira sessão do dia (*dawn patrol*).
+
+  **Previsão da região (para escolher o dia e o pico).**
+  - **Picos do grupo:** o grupo guarda os picos que frequenta (nome, pino na água, orientação da praia e, opcional, a maré e a ondulação que funcionam). Ao criar o evento, o pico vira o ponto de encontro com um toque.
+  - **Tela "Previsão" do grupo:** os próximos 7 dias para cada pico, com uma nota simples por período (manhã, tarde): ruim, dá pra surfar ou bom. A nota compara a previsão com o que o pico pede (ondulação mínima, vento terral, maré). Daí sai "Criar evento" já com o dia e o pico.
+  - **Votação de pico (P17):** a votação "Ponto de encontro" mostra as condições previstas de cada opção ao lado dos votos.
+  - **Trocar de pico no dia:** chegou e está flat. Quem decide toca em "Grupo saiu" (R-26) e escolhe o novo pico; quem ainda não chegou recebe "O grupo foi para a Praia do Rosa" com o link do mapa. É a saída do grupo de hoje com um destino.
+
+  **Avisos.**
+  - **Condições mudaram:** na véspera (ou 12 h antes), se a previsão ficou abaixo do mínimo que o organizador marcou (por exemplo, onda menor que 0,8 m ou vento maral acima de 20 km/h), ele recebe "A previsão piorou para amanhã: 0,5 m e maral forte. Adiar ou trocar de pico?". O app **nunca cancela sozinho**: só avisa quem decide.
+  - **Segurança:** alerta de ressaca ou de tempestade publicado pela Marinha ou pelo INMET aparece em destaque no painel. Toda tela de previsão diz que é uma estimativa e não substitui olhar o mar.
+
+  **Como fazer (proposta).**
+  - **Fonte dos dados:** a [Open-Meteo](https://open-meteo.com) tem uma API de mar (*Marine Weather*: altura, período e direção da onda e do swell, mar de vento, temperatura da água e nível do mar) e uma de tempo (vento, rajada, chuva, temperatura, raios, nascer do sol), sem chave. É gratuita só para uso não comercial e com limite de chamadas por dia; se o app for cobrado, precisa do plano pago. **Conferir os termos antes de publicar.** A maré da Open-Meteo é calculada pelo modelo e erra perto da costa; para os horários de maré, a fonte oficial no Brasil é a tábua de marés da Marinha (DHN), que precisaria ser importada por porto. Outras opções pagas: Stormglass (inclui maré) e Windy.
+  - **Servidor, não o celular:** uma Edge Function `forecast` busca a previsão e guarda numa tabela `forecast_cache` (coordenada arredondada a ~5 km, tipo e hora da busca), válida por 1 a 3 h. Assim, 20 pessoas abrindo o mesmo evento fazem uma chamada só, e o worker usa o mesmo dado no texto do push de prontidão. A coordenada enviada é a do pico, nunca a da pessoa (a regra de privacidade da P19 continua).
+  - **Banco:** `events.activity` (`ride`, `surf`, `other`; padrão `ride`), que define o que o card mostra e os textos; tabela `group_spots` (pico do grupo: nome, latitude e longitude, `facing_deg`, preferências de maré e ondulação); `events.spot_id` opcional; `events.min_conditions jsonb` opcional para o aviso de piora.
+  - **Textos por atividade:** em surf, "No ponto" vira "Na praia", e o "Finalizei" não pede km (pode pedir "Quantas ondas?", só por diversão).
+  - **Vale para o pedal também:** a parte do tempo (chuva, vento e calor na hora do encontro) é útil em qualquer evento com pino. Pode ser a primeira entrega, sem nada de mar.
+
+  **Ordem sugerida.**
+  1. Card de tempo no painel para qualquer evento com pino (Open-Meteo, Edge Function com cache).
+  2. Atividade `surf` com ondas, vento terral ou maral, água e maré aproximada.
+  3. Picos do grupo e tela "Previsão" de 7 dias.
+  4. Mínimos do organizador, aviso de piora e troca de pico pela saída do grupo.
+
+  **A decidir:** a atividade fica no evento ou no grupo (um grupo de surf sempre surfa); se a maré oficial da Marinha vale o trabalho de importar; o uso comercial (plano pago da fonte de dados); e se outras atividades de mar (kitesurf, SUP, canoa havaiana, pesca) entram junto, porque usam os mesmos dados com mínimos diferentes.
 
 ## 15. Plano de testes
 
