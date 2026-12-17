@@ -1030,6 +1030,85 @@ reset role;
 
 delete from groups where id='00000000-0000-0000-0000-0000000000f4';
 
+-- ===== Saída do grupo do ponto (022, R-26) =====
+-- A (organizador), D e E chegaram; C está a caminho
+create function pg_temp.saida(p_k text) returns void language plpgsql as $$
+begin
+  perform pg_temp.novo(p_k);
+  update event_participants set arrived_at = now() - interval '50 minutes' where event_id = pg_temp.ev(p_k);
+  insert into event_participants (event_id, user_id, rsvp, readiness, readiness_source)
+  values (pg_temp.ev(p_k), '00000000-0000-0000-0000-00000000000c', 'confirmed', 'on_the_way', 'user');
+end $$;
+create function pg_temp.como(p_user text) returns void language plpgsql as $$
+begin perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000' || p_user, false); end $$;
+grant execute on function pg_temp.como(text) to authenticated;
+
+-- regra da metade: 1 de 3 não basta, 2 de 3 sim
+select pg_temp.saida('s1');
+set role authenticated;
+select pg_temp.como('0c');
+select pg_temp.ok(not mark_left_point(pg_temp.ev('s1')), 'C não chegou: não registra saída');
+select pg_temp.como('0d');
+select pg_temp.ok(mark_left_point(pg_temp.ev('s1')), 'D saiu do ponto');
+select pg_temp.ok(not mark_left_point(pg_temp.ev('s1')), 'D saiu de novo: uma vez só');
+select pg_temp.ok((select group_departed_at is null from events where id=pg_temp.ev('s1')), '1 de 3: grupo ainda não saiu');
+select pg_temp.como('ee');
+select pg_temp.ok(mark_left_point(pg_temp.ev('s1')), 'E saiu do ponto');
+select pg_temp.ok((select group_departed_at is not null and group_departed_by is null from events where id=pg_temp.ev('s1')), '2 de 3: grupo saiu pela metade');
+select pg_temp.como('0a');
+select pg_temp.ok(not mark_left_point(pg_temp.ev('s1')), 'depois da saída do grupo não registra mais');
+select pg_temp.ok((select left_point_at is null from event_participants where event_id=pg_temp.ev('s1') and user_id=auth.uid()), 'A sem left_point_at');
+reset role;
+select pg_temp.ok((select count(*)=1 and bool_and(user_id='00000000-0000-0000-0000-00000000000c' and subject_user_id is null and payload ? 'departed_at')
+                     from push_deliveries where event_id=pg_temp.ev('s1') and kind='group_departed'), 'aviso só para C, quem não chegou');
+-- C chega depois: recebe "saiu há X min" e o aviso anterior é descartado no envio
+set role authenticated;
+select pg_temp.como('0c');
+select set_readiness(pg_temp.ev('s1'), 'arrived');
+reset role;
+select pg_temp.ok((select count(*)=1 from push_deliveries where event_id=pg_temp.ev('s1') and kind='group_departed_late'
+                     and user_id='00000000-0000-0000-0000-00000000000c' and payload->>'departed_at' is not null), 'C chegou depois: group_departed_late');
+set role service_role;
+select count(*) from claim_push_batch(100);
+reset role;
+select pg_temp.ok((select state='skipped' and last_error='answered' from push_deliveries where event_id=pg_temp.ev('s1') and kind='group_departed'), 'group_departed de quem já chegou é descartado');
+
+-- líder sai: grupo sai na hora, com o nome dele
+select pg_temp.saida('s2');
+set role authenticated;
+select pg_temp.como('0a');
+select pg_temp.ok(mark_left_point(pg_temp.ev('s2')), 'organizador saiu do ponto');
+reset role;
+select pg_temp.ok((select group_departed_by='00000000-0000-0000-0000-00000000000a' from events where id=pg_temp.ev('s2')), 'grupo saiu com o organizador');
+select pg_temp.ok((select count(*)=1 and bool_and(subject_user_id='00000000-0000-0000-0000-00000000000a') from push_deliveries
+                     where event_id=pg_temp.ev('s2') and kind='group_departed'), 'aviso cita o organizador');
+
+-- botão "Grupo saiu": admin do grupo sim, membro não, antes do alerta não
+select pg_temp.saida('s3');
+insert into groups (id, name, owner_id) values ('00000000-0000-0000-0000-0000000000f5','Grupo saída','00000000-0000-0000-0000-00000000000a');
+insert into group_members (group_id,user_id,role,status,joined_at) values ('00000000-0000-0000-0000-0000000000f5','00000000-0000-0000-0000-00000000000a','owner','active',now()),('00000000-0000-0000-0000-0000000000f5','00000000-0000-0000-0000-00000000000d','admin','active',now()),('00000000-0000-0000-0000-0000000000f5','00000000-0000-0000-0000-0000000000ee','member','active',now());
+update events set group_id='00000000-0000-0000-0000-0000000000f5' where id=pg_temp.ev('s3');
+set role authenticated;
+select pg_temp.como('ee');
+select pg_temp.expect_err($$select mark_group_departed(pg_temp.ev('s3'))$$, 'ERR_NOT_ORGANIZER');
+select pg_temp.como('0d');
+select mark_group_departed(pg_temp.ev('s3'));
+select mark_group_departed(pg_temp.ev('s3'));   -- de novo: não faz nada
+reset role;
+select pg_temp.ok((select group_departed_by='00000000-0000-0000-0000-00000000000d' from events where id=pg_temp.ev('s3')), 'admin do grupo marcou a saída');
+select pg_temp.ok((select count(*)=1 from push_deliveries where event_id=pg_temp.ev('s3') and kind='group_departed'), 'um aviso só, mesmo tocando duas vezes');
+delete from groups where id='00000000-0000-0000-0000-0000000000f5';
+
+select pg_temp.saida('s4');
+update events set starts_at = now() + interval '2 hours' where id=pg_temp.ev('s4');
+set role authenticated;
+select pg_temp.como('0a');
+select pg_temp.expect_err($$select mark_group_departed(pg_temp.ev('s4'))$$, 'ERR_TOO_EARLY');
+select cancel_event(pg_temp.ev('s4'));
+select pg_temp.expect_err($$select mark_left_point(pg_temp.ev('s4'))$$, 'ERR_EVENT_CANCELLED');
+reset role;
+select pg_temp.ok((select count(*)=0 from push_deliveries where event_id=pg_temp.ev('s4') and kind::text like 'group_departed%'), 'evento cancelado: nenhum aviso de saída');
+
 -- ===== Sair do grupo e desfazer amizade =====
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
 set role authenticated;

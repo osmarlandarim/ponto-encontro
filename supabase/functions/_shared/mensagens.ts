@@ -17,7 +17,9 @@ export type PushKind =
   | "poll_tie"
   | "required_added"
   | "finish_check"
-  | "participant_stopped";
+  | "participant_stopped"
+  | "group_departed"        // 022: o grupo saiu do ponto (para quem não chegou)
+  | "group_departed_late";  // 022: chegou depois que o grupo saiu
 
 /** Dados das votações (migration 013) e da lista do que levar (020), no payload. */
 export interface DadosExtras {
@@ -35,6 +37,7 @@ export interface DadosExtras {
   list_total?: number;
   missing?: string[];   // readiness: obrigatórios ainda não marcados
   note?: string;        // participant_stopped: recado de quem parou
+  departed_at?: string; // group_departed(_late): quando o grupo saiu do ponto
 }
 
 /** Uma linha devolvida por claim_push_batch. */
@@ -103,6 +106,15 @@ export function dia(iso: string, tz: string): string {
     day: "2-digit",
     month: "2-digit",
   }).format(new Date(iso));
+}
+
+/** "agora há pouco", "há 10 min", "há 1 h", "há 1 h 5 min" */
+export function haQuantoTempo(iso: string, agora: Date): string {
+  const min = Math.max(0, Math.floor((agora.getTime() - new Date(iso).getTime()) / 60_000));
+  if (min < 1) return "agora há pouco";
+  if (min < 60) return `há ${min} min`;
+  const h = Math.floor(min / 60), m = min % 60;
+  return m ? `há ${h} h ${m} min` : `há ${h} h`;
 }
 
 /** " Tem votação: Rota e Parada do café." (vazio se não houver) */
@@ -178,6 +190,28 @@ export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
         data: { kind: e.kind, event_id: e.event_id! },
         sound: "default",
       };
+    case "group_departed": {
+      // subject_name: o organizador/admin que saiu ou tocou em "Grupo saiu"; nulo pela regra da metade
+      const as = e.payload?.departed_at ? ` às ${hora(e.payload.departed_at, tz)}` : "";
+      return {
+        title: e.subject_name ? `${quem} saiu do ponto com o grupo` : "O grupo saiu do ponto",
+        body: `${titulo}: o grupo saiu${as}. Combine onde encontrar no caminho.`,
+        data: { kind: e.kind, event_id: e.event_id! },
+        sound: "default",
+        priority: "high",
+        interruptionLevel: "time-sensitive",
+      };
+    }
+    case "group_departed_late": {
+      const quando = e.payload?.departed_at;
+      return {
+        title: quando ? `O grupo saiu ${haQuantoTempo(quando, agora)}` : "O grupo já saiu",
+        body: `${titulo}: ${quando ? `saiu do ponto às ${hora(quando, tz)}. ` : ""}Combine onde encontrar no caminho.`,
+        data: { kind: e.kind, event_id: e.event_id! },
+        sound: "default",
+        priority: "high",
+      };
+    }
     case "status_update": {
       const resumo = resumoDoGrupo(e.counts);
       return {

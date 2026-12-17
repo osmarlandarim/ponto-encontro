@@ -135,6 +135,27 @@ Deno.test("saiu atrasado, convite, cancelamento, horário, amizade e grupo", () 
   assertEquals(grupo.data, { kind: "group_invite", group_id: "g1" });
 });
 
+Deno.test("saída do grupo (022): quem saiu, a hora e há quanto tempo", () => {
+  const saiu = "2026-12-12T09:12:00Z";   // 06:12 em São Paulo
+  const comLider = montarConteudo(entrega({ kind: "group_departed", subject_name: "Osmar", payload: { departed_at: saiu } }), new Date(saiu));
+  assertEquals(comLider.title, "Osmar saiu do ponto com o grupo");
+  assertEquals(comLider.body, "Pedal: o grupo saiu às 06:12. Combine onde encontrar no caminho.");
+  assertEquals(comLider.priority, "high");
+  assertEquals(comLider.interruptionLevel, "time-sensitive");
+  assertEquals(comLider.data, { kind: "group_departed", event_id: "evt-1" });
+
+  const pelaMetade = montarConteudo(entrega({ kind: "group_departed", subject_name: null, payload: { departed_at: saiu } }), new Date(saiu));
+  assertEquals(pelaMetade.title, "O grupo saiu do ponto");
+
+  const atrasado = (min: number) =>
+    montarConteudo(entrega({ kind: "group_departed_late", payload: { departed_at: saiu } }), new Date(Date.parse(saiu) + min * 60_000));
+  assertEquals(atrasado(10).title, "O grupo saiu há 10 min");
+  assertEquals(atrasado(10).body, "Pedal: saiu do ponto às 06:12. Combine onde encontrar no caminho.");
+  assertEquals(atrasado(0).title, "O grupo saiu agora há pouco");
+  assertEquals(atrasado(65).title, "O grupo saiu há 1 h 5 min");
+  assertEquals(atrasado(120).title, "O grupo saiu há 2 h");
+});
+
 Deno.test("uma mensagem por token", () => {
   const ms = montarMensagens(entrega({ tokens: ["t1", "t2"] }));
   assertEquals(ms.map((m) => m.to), ["t1", "t2"]);

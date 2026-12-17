@@ -31,6 +31,8 @@ export interface Evento {
   ends_at: string;                 // prazo máximo (início + duração + 6 h): encerra sozinho
   finished_at?: string | null;
   finished_by?: string | null;     // nulo: encerrou sozinho
+  group_departed_at?: string | null;   // o grupo saiu do ponto (022)
+  group_departed_by?: string | null;   // líder que saiu ou tocou em "Grupo saiu"; nulo: pela regra da metade
   alert_at: string;
   timeout_at: string;
   location_name: string | null;
@@ -45,7 +47,8 @@ export interface Evento {
   event_participants: Participante[];
 }
 
-const CAMPOS = `id, organizer_id, title, description, starts_at, ends_at, finished_at, finished_by, alert_at, timeout_at,
+const CAMPOS = `id, organizer_id, title, description, starts_at, ends_at, finished_at, finished_by,
+  group_departed_at, group_departed_by, alert_at, timeout_at,
   location_name, latitude, longitude, status, invite_code, alert_lead_minutes, response_timeout_minutes,
   duration_minutes, end_mode,
   event_participants(user_id, rsvp, readiness, readiness_updated_at, readiness_source,

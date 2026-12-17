@@ -155,6 +155,15 @@ export default function Painel() {
     ]);
   }
 
+  // Saída do grupo (022): o líder avisa na mão, quando o GPS não pegou
+  function marcarGrupoSaiu() {
+    if (!evento) return;
+    Alert.alert('O grupo saiu do ponto?', 'Quem ainda não chegou recebe um aviso para encontrar vocês no caminho.', [
+      { text: 'Voltar', style: 'cancel' },
+      { text: 'Avisar', onPress: () => acao(() => supabase.rpc('mark_group_departed', { p_event: evento.id })) },
+    ]);
+  }
+
   function encerrarEvento(chegaram: string[]) {
     if (!evento) return;
     setEncerrando(false);
@@ -209,6 +218,10 @@ export default function Painel() {
     && !(eu_.rsvp === 'confirmed' && eu_.readiness && ['on_the_way', 'arrived', 'finished'].includes(eu_.readiness));
   const obrigatorios = (levar ?? []).filter((i) => i.obrigatorio).map((i) => i.label);
   const janelaAberta = !fim && (agora >= new Date(evento.alert_at).getTime() || !!eu_?.readiness);
+  // Saída do grupo (022). Líder: organizador, ou dono/admin do grupo, confirmado.
+  const grupoSaiu = !fim && !cancelado && evento.group_departed_at ? evento.group_departed_at : null;
+  const podeMarcarSaida = !fim && !cancelado && !grupoSaiu && podeEncerrar && eu_?.rsvp === 'confirmed'
+    && agora >= new Date(evento.alert_at).getTime();
 
   return (
     <Tela semTopo refreshControl={<RefreshControl refreshing={carregando} onRefresh={() => { carregar(); recarregarLista(); }} />}>
@@ -231,6 +244,8 @@ export default function Painel() {
       {cancelado ? <Aviso texto="Este evento foi cancelado pelo organizador." erro />
         : fim ? <ResumoFim evento={evento} agora={agora} />
         : null}
+
+      {grupoSaiu ? <FaixaGrupoSaiu evento={evento} quando={grupoSaiu} agora={agora} eu={eu_} /> : null}
 
       {eu_ && faltaMeuFim ? (
         <View style={{ gap: esp[3] }}>
@@ -295,16 +310,24 @@ export default function Painel() {
 
       <Emergencia evento={evento} minuto={Math.floor(agora / 60000)} />
 
-      {!fim && (organizador || (podeEncerrar && agora >= inicio)) ? (
+      {!fim && (organizador || (podeEncerrar && (agora >= inicio || podeMarcarSaida))) ? (
         <View style={{ gap: esp[3] }}>
           <Secao>Organização</Secao>
-          {agora < inicio ? (
+          {podeMarcarSaida ? (
+            <>
+              <Texto estilo="legenda" suave>
+                Com a marcação automática, a saída é avisada sozinha quando você se afasta 1 km do ponto.
+              </Texto>
+              <Botao titulo="Grupo saiu" Icone={Navigation} tipo="secundario" largo disabled={enviando} onPress={marcarGrupoSaiu} />
+            </>
+          ) : null}
+          {agora < inicio ? (organizador ? (
             <>
               <Botao titulo="Editar evento" Icone={Pencil} tipo="secundario" largo
                 onPress={() => router.push({ pathname: '/novo-evento', params: { editar: evento.id } })} />
               <Botao titulo="Cancelar evento" Icone={Ban} tipo="perigo" largo disabled={enviando} onPress={cancelarEvento} />
             </>
-          ) : (
+          ) : null) : (
             <>
               <Texto estilo="legenda" suave>
                 Encerra sozinho 30 min depois que todos finalizarem, ou no máximo às {hora(evento.ends_at)}.
@@ -362,6 +385,32 @@ function Emergencia({ evento: e, minuto }: { evento: Evento; minuto: number }) {
         ))}
       </Lista>
     </View>
+  );
+}
+
+/**
+ * Saída do grupo (022): "O grupo saiu do ponto às 06:12 · há 10 min". Quem
+ * ainda não chegou vê o convite para encontrar o grupo no caminho.
+ */
+function FaixaGrupoSaiu({ evento: e, quando, agora, eu }: { evento: Evento; quando: string; agora: number; eu?: Participante }) {
+  const c = useCores();
+  const lider = e.group_departed_by ? e.event_participants.find((p) => p.user_id === e.group_departed_by) : undefined;
+  const quem = e.group_departed_by
+    ? `Saída de ${lider ? nomeDe(lider).split(' ')[0] : 'quem organiza'}`
+    : 'Metade de quem chegou já saiu';
+  const faltaChegar = !!eu && eu.rsvp === 'confirmed' && !eu.stopped_at
+    && !(eu.readiness && ['arrived', 'finished', 'cannot_go'].includes(eu.readiness));
+  return (
+    <Cartao>
+      <View accessibilityRole="summary" style={{ flexDirection: 'row', gap: esp[3], alignItems: 'flex-start' }}>
+        <Navigation size={22} color={c.destaque} />
+        <View style={{ flex: 1, gap: esp[1] }}>
+          <Texto estilo="titulo" cor={c.destaque}>{`O grupo saiu do ponto às ${hora(quando)}`}</Texto>
+          <Texto estilo="legenda" suave>{`${ha(quando, agora)} · ${quem}`}</Texto>
+          {faltaChegar ? <Texto>Combine com o grupo onde encontrar no caminho.</Texto> : null}
+        </View>
+      </View>
+    </Cartao>
   );
 }
 
