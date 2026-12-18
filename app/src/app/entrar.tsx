@@ -1,4 +1,4 @@
-// T1/T2: entrar ou criar conta com e-mail e senha. (Google vem depois.)
+// T1/T2: entrar ou criar conta com o Google ou com e-mail e senha.
 // O link do e-mail de confirmação volta para cá (Site URL = ponto://entrar):
 // com ?code= o app entra direto; se não der, a pessoa entra com a senha.
 // O de "Esqueci a senha" também, com ?recuperar=1, e segue para /nova-senha.
@@ -7,6 +7,7 @@ import { KeyboardAvoidingView, Platform, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { supabase } from '../supabase';
 import { erroDeConta } from '../formato';
+import { entrarComGoogle, googleDisponivel } from '../google';
 import { Aviso, Botao, Campo, Tela, Texto } from '../componentes/ui';
 import { esp, useCores } from '../tema';
 
@@ -21,6 +22,7 @@ export default function Entrar() {
   const [senha, setSenha] = useState('');
   const [msg, setMsg] = useState<{ texto: string; erro?: boolean } | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const [ocupadoGoogle, setOcupadoGoogle] = useState(false);
   const criar = modo === 'criar';
   const esqueci = modo === 'recuperar';
 
@@ -54,6 +56,15 @@ export default function Entrar() {
       });
     })();
   }, [erroDoLink, recuperar]);
+
+  // A sessão nova leva o app para o Início sozinha (_layout)
+  async function google() {
+    setMsg(null);
+    setOcupadoGoogle(true);
+    const r = await entrarComGoogle();
+    setOcupadoGoogle(false);
+    if (!r.ok && r.erro) setMsg({ texto: r.erro, erro: true });
+  }
 
   async function enviar() {
     setMsg(null);
@@ -90,6 +101,17 @@ export default function Entrar() {
           <Texto estilo="display" style={{ fontSize: 40, lineHeight: 44 }}>Ponto</Texto>
           <Texto suave>Quem está a caminho, em tempo real.</Texto>
         </View>
+        {googleDisponivel && !esqueci ? (
+          <>
+            <Botao titulo={criar ? 'Criar conta com Google' : 'Entrar com Google'} tipo="secundario" largo
+              carregando={ocupadoGoogle} onPress={google} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: esp[3] }}>
+              <View style={{ flex: 1, height: 1, backgroundColor: c.borda }} />
+              <Texto estilo="legenda" suave>ou com e-mail</Texto>
+              <View style={{ flex: 1, height: 1, backgroundColor: c.borda }} />
+            </View>
+          </>
+        ) : null}
         {criar ? <Campo rotulo="Seu nome" value={nome} onChangeText={setNome} autoComplete="name" textContentType="name" /> : null}
         <Campo rotulo="E-mail" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email"
           keyboardType="email-address" textContentType="emailAddress" />

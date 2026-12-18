@@ -13,6 +13,7 @@ import { FotoEditavel } from '../../componentes/foto';
 import { caminhoDaUrl, urlDaFoto } from '../../fotos';
 import { esp, useCores } from '../../tema';
 import { textoVersao, verificarAtualizacoes } from '../../atualizacao';
+import { conectarGoogle, googleDisponivel, sairDoGoogle } from '../../google';
 import { chegadaAutoLigada, desligarChegadaAuto, ligarChegadaAuto, sincronizarCercas, temPermissaoSegundoPlano } from '../../chegadaAutomatica';
 
 export default function Perfil() {
@@ -28,6 +29,11 @@ export default function Perfil() {
   const [avisosGrupo, setAvisosGrupo] = useState(true);
   const [auto, setAuto] = useState<'off' | 'ok' | 'parcial'>('off');
   const [total, setTotal] = useState<{ amigos: number; grupos: number } | null>(null);
+  const [conectando, setConectando] = useState(false);
+  const provedores = (sessao?.user.identities ?? []).map((i) => i.provider);
+  // Senha criada depois de entrar com o Google não vira identidade 'email'
+  const temSenha = provedores.includes('email') || sessao?.user.user_metadata?.tem_senha === true;
+  const temGoogle = provedores.includes('google');
 
   const carregar = useCallback(async () => {
     const { data } = await supabase.from('profiles').select('display_name, avatar_url, notify_group_updates').eq('id', id).single();
@@ -100,8 +106,18 @@ export default function Perfil() {
     }
   }
 
+  async function ligarGoogle() {
+    setMsg(null);
+    setConectando(true);
+    const r = await conectarGoogle();
+    setConectando(false);
+    if (r.ok) setMsg({ texto: 'Google conectado. Agora você pode entrar com ele também.' });
+    else if (r.erro) setMsg({ texto: r.erro, erro: true });
+  }
+
   async function sair() {
     await desregistrarToken().catch(() => undefined);
+    await sairDoGoogle();
     await supabase.auth.signOut();
   }
 
@@ -116,7 +132,7 @@ export default function Perfil() {
             await desregistrarToken().catch(() => undefined);
             const { error } = await supabase.functions.invoke('delete-account', { method: 'POST' });
             if (error) setMsg({ texto: 'Não deu para excluir agora. Tente de novo.', erro: true });
-            else await supabase.auth.signOut();
+            else { await sairDoGoogle(); await supabase.auth.signOut(); }
           },
         },
       ],
@@ -191,7 +207,12 @@ export default function Perfil() {
       <Botao titulo="Dados de emergência" Icone={HeartPulse} tipo="secundario" onPress={() => router.push('/emergencia')} />
 
       <Secao>Conta</Secao>
-      <Botao titulo="Trocar senha" Icone={KeyRound} tipo="secundario" onPress={() => router.push('/nova-senha')} />
+      {temGoogle ? <Texto suave>Conta Google conectada.</Texto> : googleDisponivel ? (
+        <Botao titulo="Conectar Google" tipo="secundario" carregando={conectando} onPress={ligarGoogle} />
+      ) : null}
+      {/* Quem entrou só com o Google não tem senha: pode criar uma */}
+      <Botao titulo={temSenha ? 'Trocar senha' : 'Criar senha'} Icone={KeyRound} tipo="secundario"
+        onPress={() => router.push(temSenha ? '/nova-senha' : { pathname: '/nova-senha', params: { criar: '1' } })} />
       <Botao titulo="Sair" Icone={LogOut} tipo="secundario" onPress={sair} />
       <Botao titulo="Excluir conta" tipo="perigo" onPress={excluirConta} />
 
