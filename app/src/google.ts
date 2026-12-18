@@ -21,8 +21,8 @@ function configurar() {
 
 type Resultado = { ok: true } | { ok: false; cancelado?: boolean; erro?: string };
 
-/** Abre a escolha de conta e devolve o ID token; null se a pessoa cancelou. */
-async function pedirToken(): Promise<string | null> {
+/** Abre a escolha de conta e devolve o ID token e a foto; null se a pessoa cancelou. */
+async function pedirToken(): Promise<{ token: string; foto: string | null } | null> {
   configurar();
   await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
   // Sempre mostra a escolha de conta, mesmo se já entrou antes neste celular
@@ -30,7 +30,19 @@ async function pedirToken(): Promise<string | null> {
   const r = await GoogleSignin.signIn();
   if (!isSuccessResponse(r)) return null;
   if (!r.data.idToken) throw new Error('O Google não devolveu o token.');
-  return r.data.idToken;
+  return { token: r.data.idToken, foto: r.data.user.photo };
+}
+
+// Quem não tem foto no perfil fica com a da conta Google. Só preenche o vazio:
+// nunca troca uma foto escolhida no Ponto. (Conta nova já vem com ela pelo
+// gatilho handle_new_user; isto cobre quem já tinha conta.)
+async function usarFotoDoGoogle(foto: string | null) {
+  if (!foto) return;
+  const { data } = await supabase.auth.getUser();
+  if (!data.user) return;
+  await supabase.from('profiles').update({ avatar_url: foto })
+    .eq('id', data.user.id).is('avatar_url', null)
+    .then(() => undefined, () => undefined);
 }
 
 function explicar(e: unknown): Resultado {
@@ -49,10 +61,11 @@ function explicar(e: unknown): Resultado {
 /** Entrar (ou criar conta) com o Google. */
 export async function entrarComGoogle(): Promise<Resultado> {
   try {
-    const token = await pedirToken();
-    if (!token) return { ok: false, cancelado: true };
-    const { error } = await supabase.auth.signInWithIdToken({ provider: 'google', token });
+    const g = await pedirToken();
+    if (!g) return { ok: false, cancelado: true };
+    const { error } = await supabase.auth.signInWithIdToken({ provider: 'google', token: g.token });
     if (error) return { ok: false, erro: 'O Google confirmou sua conta, mas o Ponto não conseguiu entrar. Tente de novo.' };
+    await usarFotoDoGoogle(g.foto);
     return { ok: true };
   } catch (e) {
     return explicar(e);
@@ -62,9 +75,9 @@ export async function entrarComGoogle(): Promise<Resultado> {
 /** Liga uma conta Google à conta já aberta (Perfil → Conectar Google). */
 export async function conectarGoogle(): Promise<Resultado> {
   try {
-    const token = await pedirToken();
-    if (!token) return { ok: false, cancelado: true };
-    const { error } = await supabase.auth.linkIdentity({ provider: 'google', token });
+    const g = await pedirToken();
+    if (!g) return { ok: false, cancelado: true };
+    const { error } = await supabase.auth.linkIdentity({ provider: 'google', token: g.token });
     if (error) {
       const jaUsada = /already|exists|identity_already/i.test(`${error.code ?? ''} ${error.message}`);
       return {
@@ -73,6 +86,7 @@ export async function conectarGoogle(): Promise<Resultado> {
       };
     }
     await supabase.auth.refreshSession().catch(() => undefined);
+    await usarFotoDoGoogle(g.foto);
     return { ok: true };
   } catch (e) {
     return explicar(e);

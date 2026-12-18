@@ -111,7 +111,7 @@ export default function Perfil() {
     setConectando(true);
     const r = await conectarGoogle();
     setConectando(false);
-    if (r.ok) setMsg({ texto: 'Google conectado. Agora você pode entrar com ele também.' });
+    if (r.ok) { setMsg({ texto: 'Google conectado. Agora você pode entrar com ele também.' }); carregar(); }
     else if (r.erro) setMsg({ texto: r.erro, erro: true });
   }
 

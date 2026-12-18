@@ -64,7 +64,7 @@ export default function NovaSenha() {
       {semAtual ? <Texto suave>{criar ? 'Crie uma senha para entrar também com seu e-mail, sem o Google.' : 'Escolha a senha nova da sua conta.'}</Texto> : (
         <Campo rotulo="Senha atual" value={atual} onChangeText={setAtual} secureTextEntry autoComplete="current-password"
           textContentType="password" erro={erroEm('atual')}
-          ajuda={'Não lembra? Saia da conta e toque em "Esqueci a senha" na tela de entrada.'} />
+          ajuda={'Não lembra? Saia da conta e toque em "Esqueci minha senha" na tela de entrada.'} />
       )}
       <Campo rotulo="Senha nova" value={senha} onChangeText={setSenha} secureTextEntry autoComplete="new-password"
         textContentType="newPassword" ajuda="Mínimo de 8 caracteres." erro={erroEm('nova')} />

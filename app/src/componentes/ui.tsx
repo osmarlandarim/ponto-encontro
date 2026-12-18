@@ -109,10 +109,13 @@ export function Secao({ children }: { children: ReactNode }) {
 // ------------------------------------------------------------------ Botão
 type TipoBotao = 'principal' | 'secundario' | 'discreto' | 'perigo';
 
+// Um ícone do Lucide ou outro com as mesmas props (ex.: LogoGoogle)
+type IconeDeBotao = LucideIcon | ((p: { size?: number; color?: string; strokeWidth?: number }) => ReactNode);
+
 export function Botao({
   titulo, tipo = 'principal', Icone, carregando, largo, compacto, disabled, style, ...resto
 }: PressableProps & {
-  titulo: string; tipo?: TipoBotao; Icone?: LucideIcon; carregando?: boolean; largo?: boolean; compacto?: boolean;
+  titulo: string; tipo?: TipoBotao; Icone?: IconeDeBotao; carregando?: boolean; largo?: boolean; compacto?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
   const c = useCores();

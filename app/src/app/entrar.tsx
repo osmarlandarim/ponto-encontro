@@ -9,6 +9,7 @@ import { supabase } from '../supabase';
 import { erroDeConta } from '../formato';
 import { entrarComGoogle, googleDisponivel } from '../google';
 import { Aviso, Botao, Campo, Tela, Texto } from '../componentes/ui';
+import { LogoGoogle } from '../componentes/LogoGoogle';
 import { esp, useCores } from '../tema';
 
 let codigoUsado = '';   // cada código vale uma vez só
@@ -50,7 +51,7 @@ export default function Entrar() {
     if (!erroDoLink) return;
     (async () => {
       setMsg({
-        texto: recuperar ? 'Este link venceu ou já foi usado. Toque em "Esqueci a senha" e peça outro.'
+        texto: recuperar ? 'Este link venceu ou já foi usado. Toque em "Esqueci minha senha" e peça outro.'
           : 'Este link venceu ou já foi usado. Se você já confirmou o e-mail, entre com a senha.',
         erro: true,
       });
@@ -101,17 +102,6 @@ export default function Entrar() {
           <Texto estilo="display" style={{ fontSize: 40, lineHeight: 44 }}>Ponto</Texto>
           <Texto suave>Quem está a caminho, em tempo real.</Texto>
         </View>
-        {googleDisponivel && !esqueci ? (
-          <>
-            <Botao titulo={criar ? 'Criar conta com Google' : 'Entrar com Google'} tipo="secundario" largo
-              carregando={ocupadoGoogle} onPress={google} />
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: esp[3] }}>
-              <View style={{ flex: 1, height: 1, backgroundColor: c.borda }} />
-              <Texto estilo="legenda" suave>ou com e-mail</Texto>
-              <View style={{ flex: 1, height: 1, backgroundColor: c.borda }} />
-            </View>
-          </>
-        ) : null}
         {criar ? <Campo rotulo="Seu nome" value={nome} onChangeText={setNome} autoComplete="name" textContentType="name" /> : null}
         <Campo rotulo="E-mail" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email"
           keyboardType="email-address" textContentType="emailAddress" />
@@ -122,9 +112,13 @@ export default function Entrar() {
         {msg ? <Aviso texto={msg.texto} erro={msg.erro} /> : null}
         <Botao titulo={criar ? 'Criar conta' : esqueci ? 'Enviar link' : 'Entrar'} largo carregando={ocupado} onPress={enviar} />
         {modo === 'entrar' ? (
-          <Botao titulo="Esqueci a senha" tipo="discreto" largo onPress={() => { setMsg(null); setModo('recuperar'); }} />
+          <Botao titulo="Esqueci minha senha" tipo="discreto" compacto onPress={() => { setMsg(null); setModo('recuperar'); }} />
         ) : null}
-        <Botao titulo={criar ? 'Já tenho conta' : esqueci ? 'Voltar' : 'Criar uma conta'} tipo="discreto" largo
+        {googleDisponivel && !esqueci ? (
+          <Botao titulo={criar ? 'Criar conta com Google' : 'Entrar com Google'} tipo="secundario" largo
+            Icone={LogoGoogle} carregando={ocupadoGoogle} onPress={google} />
+        ) : null}
+        <Botao titulo={criar ? 'Já tenho conta' : esqueci ? 'Voltar' : 'Criar conta'} tipo={modo === 'entrar' ? 'secundario' : 'discreto'} largo
           onPress={() => { setMsg(null); setModo(modo === 'entrar' ? 'criar' : 'entrar'); }} />
       </Tela>
     </KeyboardAvoidingView>

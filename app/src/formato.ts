@@ -106,7 +106,7 @@ export function erroDeConta(e: { message: string; code?: string }): string {
   if (/same_password|different from the old/i.test(t)) return 'Essa já é a sua senha atual. Escolha outra.';
   if (/weak_password/i.test(t)) return 'Senha fraca. Use uma mais longa ou misture letras e números.';
   if (/rate.limit|security purposes/i.test(t)) return 'Muitos e-mails enviados. Espere um pouco e tente de novo.';
-  if (/session.missing|session_not_found/i.test(t)) return 'O link venceu. Peça outro em "Esqueci a senha".';
+  if (/session.missing|session_not_found/i.test(t)) return 'O link venceu. Peça outro em "Esqueci minha senha".';
   if (/network|fetch/i.test(t)) return 'Sem conexão. Tente de novo.';
   return e.message;
 }
