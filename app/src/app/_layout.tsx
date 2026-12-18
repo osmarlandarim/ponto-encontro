@@ -16,6 +16,7 @@ import { verificarAtualizacoes } from '../atualizacao';
 import { enviarPendentes, enviarStatus, useFila } from '../fila';
 import { enviarMarcas } from '../lista';
 import { emRecuperacao } from '../recuperacao';
+import { supabase } from '../supabase';
 import { fonte, useCores } from '../tema';
 import {
   ACAO_VER_OBRIGATORIOS, apresentarDoPush, configurarNotificacoes, extrairDadosDoPush, registrarToken, responderAcao,
@@ -40,6 +41,14 @@ export default function Raiz() {
       </ProvedorSessao>
     </GestureHandlerRootView>
   );
+}
+
+// Pessoa ativa (P23): o banco guarda só o dia; aqui, no máximo uma chamada por dia.
+let diaMarcado = '';
+function marcarAtivo() {
+  const hoje = new Date().toDateString();
+  if (diaMarcado === hoje) return;
+  supabase.rpc('mark_active').then(({ error }) => { if (!error) diaMarcado = hoje; }, () => undefined);
 }
 
 let naTela = '';
@@ -129,6 +138,7 @@ function Navegacao() {
     const tentar = () => {
       enviarPendentes().catch(() => undefined);
       enviarMarcas(eu).catch(() => undefined);   // lista do que levar
+      marcarAtivo();
     };
     tentar();
     const sub = AppState.addEventListener('change', (st) => { if (st === 'active') tentar(); });

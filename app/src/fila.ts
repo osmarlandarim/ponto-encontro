@@ -40,7 +40,7 @@ const fila = criarFila({
         ? await supabase.rpc('stop_participation', { p_event: i.evento, p_note: i.nota ?? null }).abortSignal(corte.signal)
         : await supabase.rpc('set_readiness', {
           p_event: i.evento, p_status: i.status,
-          ...(i.auto ? { p_auto: true } : { p_distance_km: i.km }),
+          ...(i.auto ? { p_auto: true } : { p_distance_km: i.km, p_channel: i.canal ?? 'app' }),
         }).abortSignal(corte.signal);
     clearTimeout(relogio);
     if (error) return recusaDefinitiva(status, error.message) ? { tipo: 'recusado', erro: error } : { tipo: 'sem_rede' };
@@ -65,14 +65,14 @@ const fila = criarFila({
 let conta = 0;
 
 export async function enviarStatus(
-  evento: string, status: Marcacao, extra: { km?: number | null; auto?: boolean; atrasado?: boolean; nota?: string } = {},
+  evento: string, status: Marcacao, extra: { km?: number | null; auto?: boolean; atrasado?: boolean; nota?: string; canal?: 'app' | 'push_action' } = {},
 ): Promise<Resultado> {
   const eu = (await sessaoGuardada())?.user.id;
   if (!eu) return { estado: 'recusado', erro: new Error('Entre na sua conta para marcar o status.') };
   return fila.enviar({
     id: `${Date.now()}-${++conta}`, eu, evento, status,
     tipo: extra.atrasado ? 'atrasado' : 'status',
-    km: extra.km ?? null, nota: extra.nota || null, auto: !!extra.auto, quando: new Date().toISOString(),
+    km: extra.km ?? null, nota: extra.nota || null, auto: !!extra.auto, canal: extra.canal ?? 'app', quando: new Date().toISOString(),
   });
 }
 

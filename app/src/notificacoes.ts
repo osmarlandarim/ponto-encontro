@@ -4,6 +4,8 @@ import { AndroidImportance } from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
+import * as Application from 'expo-application';
+import * as Updates from 'expo-updates';
 import { Platform } from 'react-native';
 import { enviarStatus } from './fila';
 import { mensagemDeErro } from './formato';
@@ -126,6 +128,9 @@ export async function registrarToken(): Promise<string> {
   const { error } = await supabase.rpc('register_push_token', {
     p_token: token,
     p_platform: Platform.OS === 'ios' ? 'ios' : 'android',
+    // Para contar aparelhos por versão (P23)
+    p_app_version: `${Application.nativeApplicationVersion ?? '?'} (${Application.nativeBuildVersion ?? '?'})`,
+    p_update_id: Updates.updateId ?? null,
   });
   if (error) throw new Error(error.message);
   ultimoToken = token;
@@ -300,7 +305,7 @@ export async function responderAcao(
       const { error } = await supabase.rpc('set_rsvp', { p_event: evento, p_rsvp: acao.replace('rsvp_', '') });
       if (error) throw new Error(error.message);
     } else {
-      const r = await enviarStatus(evento, acao as Prontidao);
+      const r = await enviarStatus(evento, acao as Prontidao, { canal: 'push_action' });
       if (r.estado === 'recusado') throw new Error(mensagemDeErro(r.erro));
       if (r.estado === 'guardado') {
         resultado = 'guardado (sem rede)';

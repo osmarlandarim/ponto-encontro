@@ -7,7 +7,7 @@ import { Platform } from 'react-native';
 import { GoogleSignin, isErrorWithCode, isSuccessResponse, statusCodes } from '@react-native-google-signin/google-signin';
 import { supabase } from './supabase';
 
-export const GOOGLE_WEB_CLIENT_ID = '791033141717-hmqi8aomm9ukap4mgvjt4fun189u58qa.apps.googleusercontent.com';
+export const GOOGLE_WEB_CLIENT_ID: string = '791033141717-hmqi8aomm9ukap4mgvjt4fun189u58qa.apps.googleusercontent.com';
 
 /** Só mostra o botão onde funciona: Android com o Client ID preenchido. */
 export const googleDisponivel = Platform.OS === 'android' && GOOGLE_WEB_CLIENT_ID !== '';

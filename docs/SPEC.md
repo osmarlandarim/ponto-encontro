@@ -2,7 +2,7 @@
 
 > Versão 0.3 · 10/12/2026 · Fonte: `RESUMO-PONTO.md` e migrations `001` a `004`
 >
-> **Administração do app (18/12/2026, P23, para versão futura):** tela escondida no Perfil, só para quem está em `app_admins`, com números agregados de uso, avisos, versões e erros, sem dados de pessoas. Para medir a meta do MVP, falta gravar se o status veio da notificação ou do app.
+> **Administração do app (18/12/2026, P23, para versão futura):** tela escondida no Perfil, só para quem está em `app_admins`, com números agregados de uso, avisos, versões e erros, sem dados de pessoas. Os campos de medida já são gravados desde a 0.3.0 (migration 024); falta a tela.
 >
 > **Indicações com link de afiliado (17/12/2026, P22, pesquisa para versão futura):** as lojas permitem; o Mercado Livre parece não aceitar divulgação em grupos fechados (confirmar com o suporte); afiliado é publicidade para o CONAR; e, se o Ponto ganhar dinheiro, a previsão do tempo precisa de plano pago ou de outra fonte.
 >
@@ -703,7 +703,7 @@ Referência visual: o protótipo HTML do painel.
 
   Fontes consultadas: [Mercado Livre: compartilhamento de afiliados](https://www.mercadolivre.com.br/l/afiliados-compartilhamento-de-publicacao) (citada em [Hunter Hub](https://hunterhub.com.br/blog/programa-de-afiliados-mercado-livre-como-funciona-comissao-afiliados-ml/) e [Afiliados Mercado Livre](https://afiliadosmercadolivre.com/onde-divulgar-link-afiliado-mercado-livre/)); [Google Play: declaração de anúncios](https://support.google.com/googleplay/android-developer/answer/9859455) e [conteúdo de usuários](https://support.google.com/googleplay/android-developer/answer/9876937); [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/); [Migalhas: guia CONAR 2026](https://www.migalhas.com.br/depeso/456124/guia-conar-2026-o-que-todo-influenciador-precisa-saber-agora) e [UAI: link de afiliado é publicidade](https://www.uai.com.br/networking-e-negocios/2026/09/23/ganha-comissao-com-link-de-afiliado-para-o-conar-isso-ja-e-publicidade/); [Open-Meteo: termos](https://open-meteo.com/en/terms) e [preços](https://open-meteo.com/en/pricing).
 
-- **P23 — Administração do app (acompanhar o uso). Registrada em 18/12/2026; nada feito.** Uma tela para quem administra o Ponto ver como o app está sendo usado e se está funcionando, sem abrir o painel do Supabase. As lojas permitem uma área escondida de administração. O cuidado é com a privacidade.
+- **P23 — Administração do app (acompanhar o uso). Registrada em 18/12/2026. Feito: os campos de medida (migration 024, app 0.3.0). Falta: a tela e a `admin_stats`.** Uma tela para quem administra o Ponto ver como o app está sendo usado e se está funcionando, sem abrir o painel do Supabase. As lojas permitem uma área escondida de administração. O cuidado é com a privacidade.
 
   **Princípios.**
   - **Só números agregados.** O administrador vê "120 pessoas ativas nos últimos 7 dias", e não quem foi a qual evento. Ficam de fora:
@@ -734,11 +734,11 @@ Referência visual: o protótipo HTML do painel.
   | **Previsão do tempo** | buscas na Open-Meteo por dia, comparadas ao limite gratuito de 10 mil | `forecast_cache` só guarda a última busca: pede um contador |
   | **Erros** | atalho para o Sentry | Sentry |
 
-  **O que falta no banco para medir.**
-  1. **Canal do status:** `event_status_log.channel` (`push_action`, `app`, `queue`), preenchido por `set_readiness`, que recebe um parâmetro novo opcional. **Sem isso, a métrica de sucesso do MVP (seção 1) não pode ser medida.** Vale fazer antes do teste com o grupo real, mesmo sem a tela.
-  2. **Pessoa ativa:** `profiles.last_active_on date`, com só o dia e sem hora, gravado no máximo uma vez por dia quando o app abre.
-  3. **Versão do app:** `device_tokens.app_version` e `runtime_version`, gravados quando o token é registrado ou atualizado.
-  4. **Contador da previsão:** uma linha por dia em `forecast_calls (day, calls)`, incrementada pela função `forecast` quando busca na Open-Meteo.
+  **Campos de medida (feitos na migration 024 e no app 0.3.0).** Os dados só existem a partir da 0.3.0; antes disso os campos ficam nulos.
+  1. **Canal do status:** `event_status_log.channel`: `app` (botão no painel), `push_action` (botão da notificação) ou `auto` (localização, P19). `set_readiness` recebe `p_channel`, opcional; o automático é sempre `auto`. Status que saiu da fila sem internet guarda o canal onde foi marcado. Nulo nas mudanças do sistema e no app 0.2.1. É o que permite medir a meta do MVP (seção 1).
+  2. **Pessoa ativa:** `profiles.last_active_on date`, só o dia no fuso da pessoa, sem hora. O app chama `mark_active()` ao abrir e ao voltar, no máximo uma vez por dia, e o banco só grava se o dia mudou.
+  3. **Versão do app:** `device_tokens.app_version` (ex.: `0.3.0 (5)`) e `update_id` (o EAS Update rodando; nulo se for o código do APK), enviados por `register_push_token` a cada abertura com login. O app antigo, sem os parâmetros, não apaga o que já foi gravado.
+  4. **Contador da previsão:** uma linha por dia (UTC) em `forecast_calls (day, calls)`, só `service_role`. A função `forecast` chama `count_forecast_call()` antes de cada busca na Open-Meteo; se a contagem falhar, a previsão sai do mesmo jeito.
 
   **Mais adiante, se fizer falta:** gráficos por semana; exportar CSV; um segundo nível de administração com ações (bloquear conta por abuso, apagar conteúdo denunciado), com registro de quem fez o quê; e entrada do administrador com segundo fator.
 

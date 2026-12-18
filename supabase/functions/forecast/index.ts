@@ -51,6 +51,10 @@ Deno.serve(async (req) => {
     return json(recortar(guardada.payload as RespostaOpenMeteo, inicio, fim, Date.parse(guardada.fetched_at), agora));
   }
 
+  // Conta a busca para comparar com o limite gratuito (P23); falhar aqui não impede a previsão
+  const { error: erroConta } = await admin.rpc("count_forecast_call");
+  if (erroConta) log("forecast_erro", { passo: "contar", erro: erroConta.message });
+
   try {
     const r = await fetch(urlOpenMeteo(lat, lon), { signal: AbortSignal.timeout(8000) });
     if (!r.ok) throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
