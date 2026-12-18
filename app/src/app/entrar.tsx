@@ -1,4 +1,4 @@
-// T1/T2: entrar ou criar conta com e-mail e senha. (Google vem depois.)
+// T1/T2: entrar ou criar conta com o Google ou com e-mail e senha.
 // O link do e-mail de confirmação volta para cá (Site URL = ponto://entrar):
 // com ?code= o app entra direto; se não der, a pessoa entra com a senha.
 // O de "Esqueci a senha" também, com ?recuperar=1, e segue para /nova-senha.
@@ -7,7 +7,9 @@ import { KeyboardAvoidingView, Platform, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { supabase } from '../supabase';
 import { erroDeConta } from '../formato';
+import { entrarComGoogle, googleDisponivel } from '../google';
 import { Aviso, Botao, Campo, Tela, Texto } from '../componentes/ui';
+import { LogoGoogle } from '../componentes/LogoGoogle';
 import { esp, useCores } from '../tema';
 
 let codigoUsado = '';   // cada código vale uma vez só
@@ -21,6 +23,7 @@ export default function Entrar() {
   const [senha, setSenha] = useState('');
   const [msg, setMsg] = useState<{ texto: string; erro?: boolean } | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const [ocupadoGoogle, setOcupadoGoogle] = useState(false);
   const criar = modo === 'criar';
   const esqueci = modo === 'recuperar';
 
@@ -48,12 +51,21 @@ export default function Entrar() {
     if (!erroDoLink) return;
     (async () => {
       setMsg({
-        texto: recuperar ? 'Este link venceu ou já foi usado. Toque em "Esqueci a senha" e peça outro.'
+        texto: recuperar ? 'Este link venceu ou já foi usado. Toque em "Esqueci minha senha" e peça outro.'
           : 'Este link venceu ou já foi usado. Se você já confirmou o e-mail, entre com a senha.',
         erro: true,
       });
     })();
   }, [erroDoLink, recuperar]);
+
+  // A sessão nova leva o app para o Início sozinha (_layout)
+  async function google() {
+    setMsg(null);
+    setOcupadoGoogle(true);
+    const r = await entrarComGoogle();
+    setOcupadoGoogle(false);
+    if (!r.ok && r.erro) setMsg({ texto: r.erro, erro: true });
+  }
 
   async function enviar() {
     setMsg(null);
@@ -100,9 +112,13 @@ export default function Entrar() {
         {msg ? <Aviso texto={msg.texto} erro={msg.erro} /> : null}
         <Botao titulo={criar ? 'Criar conta' : esqueci ? 'Enviar link' : 'Entrar'} largo carregando={ocupado} onPress={enviar} />
         {modo === 'entrar' ? (
-          <Botao titulo="Esqueci a senha" tipo="discreto" largo onPress={() => { setMsg(null); setModo('recuperar'); }} />
+          <Botao titulo="Esqueci minha senha" tipo="discreto" compacto onPress={() => { setMsg(null); setModo('recuperar'); }} />
         ) : null}
-        <Botao titulo={criar ? 'Já tenho conta' : esqueci ? 'Voltar' : 'Criar uma conta'} tipo="discreto" largo
+        {googleDisponivel && !esqueci ? (
+          <Botao titulo={criar ? 'Criar conta com Google' : 'Entrar com Google'} tipo="secundario" largo
+            Icone={LogoGoogle} carregando={ocupadoGoogle} onPress={google} />
+        ) : null}
+        <Botao titulo={criar ? 'Já tenho conta' : esqueci ? 'Voltar' : 'Criar conta'} tipo={modo === 'entrar' ? 'secundario' : 'discreto'} largo
           onPress={() => { setMsg(null); setModo(modo === 'entrar' ? 'criar' : 'entrar'); }} />
       </Tela>
     </KeyboardAvoidingView>

@@ -109,10 +109,13 @@ export function Secao({ children }: { children: ReactNode }) {
 // ------------------------------------------------------------------ Botão
 type TipoBotao = 'principal' | 'secundario' | 'discreto' | 'perigo';
 
+// Um ícone do Lucide ou outro com as mesmas props (ex.: LogoGoogle)
+type IconeDeBotao = LucideIcon | ((p: { size?: number; color?: string; strokeWidth?: number }) => ReactNode);
+
 export function Botao({
   titulo, tipo = 'principal', Icone, carregando, largo, compacto, disabled, style, ...resto
 }: PressableProps & {
-  titulo: string; tipo?: TipoBotao; Icone?: LucideIcon; carregando?: boolean; largo?: boolean; compacto?: boolean;
+  titulo: string; tipo?: TipoBotao; Icone?: IconeDeBotao; carregando?: boolean; largo?: boolean; compacto?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
   const c = useCores();
@@ -195,8 +198,13 @@ export function CampoToque({ rotulo, valor, onPress }: { rotulo: string; valor: 
 }
 
 // ------------------------------------------------------------------ Avatar
+// Só palavras que começam com letra contam: "Ana Souza (você)" vira "AS", não "A(".
+// Sem nenhuma (ex.: "+ 3"), usa o texto como veio.
+const ehLetra = (ch: string) => ch.toLowerCase() !== ch.toUpperCase();
 export function iniciais(nome: string): string {
-  const partes = nome.trim().split(/\s+/).filter(Boolean);
+  const todas = nome.trim().split(/\s+/).filter(Boolean);
+  const comLetra = todas.filter((p) => ehLetra(p[0]));
+  const partes = comLetra.length ? comLetra : todas;
   const a = partes[0]?.[0] ?? '?';
   const b = partes.length > 1 ? partes[partes.length - 1][0] : '';
   return (a + b).toUpperCase();

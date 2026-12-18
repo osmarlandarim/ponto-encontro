@@ -14,6 +14,8 @@ export interface Item {
   nota?: string | null;
   /** Marcado pela localização (P19): o servidor só aceita se for para a frente. */
   auto: boolean;
+  /** Por onde foi marcado (P23): botão do painel ou da notificação. Itens antigos não têm. */
+  canal?: 'app' | 'push_action';
   quando: string;
 }
 

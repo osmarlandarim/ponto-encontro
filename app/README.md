@@ -8,7 +8,7 @@ Navegação com Expo Router (rotas em [src/app](src/app)) e o visual do design s
 
 | Rota | Tela (SPEC 12) |
 | --- | --- |
-| [entrar.tsx](src/app/entrar.tsx) | T1/T2 · Entrar ou criar conta com e-mail (Google vem depois) |
+| [entrar.tsx](src/app/entrar.tsx) | T1/T2 · Entrar ou criar conta com Google (Android) ou e-mail |
 | [(abas)/index.tsx](src/app/(abas)/index.tsx) | T4 · Eventos: próximos, passados e convites |
 | [(abas)/pessoas.tsx](src/app/(abas)/pessoas.tsx) | T12/T13 · Amigos, pedidos, grupos e convites de grupo |
 | [(abas)/perfil.tsx](src/app/(abas)/perfil.tsx) | T10 · Nome, notificações, sair e excluir conta |
