@@ -2,6 +2,8 @@
 
 > Versão 0.3 · 10/12/2026 · Fonte: `RESUMO-PONTO.md` e migrations `001` a `004`
 >
+> **Login com Google (18/12/2026, app 0.3.0, Android):** botão "Entrar com Google" na tela de entrada, "Conectar Google" e "Criar senha" no Perfil, e a foto do Google para quem não tem foto. Publicado para todos (versão 5). Detalhes em 10.1.
+>
 > **Administração do app (18/12/2026, P23, para versão futura):** tela escondida no Perfil, só para quem está em `app_admins`, com números agregados de uso, avisos, versões e erros, sem dados de pessoas. Os campos de medida já são gravados desde a 0.3.0 (migration 024); falta a tela.
 >
 > **Indicações com link de afiliado (17/12/2026, P22, pesquisa para versão futura):** as lojas permitem; o Mercado Livre parece não aceitar divulgação em grupos fechados (confirmar com o suporte); afiliado é publicidade para o CONAR; e, se o Ponto ganhar dinheiro, a previsão do tempo precisa de plano pago ou de outra fonte.
@@ -371,9 +373,18 @@ Prioridade normal. Destes, só o convite (`event_invite`) tem botões: **Vou**, 
 
 ### 10.1 Login
 - Supabase Auth com Google (nativo no Android e no iOS) e e-mail/senha com confirmação de e-mail e recuperação de senha.
-- **Feito (dez/2026):** e-mail e senha, confirmação e "Esqueci a senha". Falta o Google.
+- **Feito (dez/2026):** e-mail e senha, confirmação e "Esqueci a senha". **Google no Android feito na 0.3.0 (18/12/2026)**; falta o iOS.
+- **Google no Android (0.3.0).** Login nativo: a janela de contas do próprio celular, sem navegador. Biblioteca `@react-native-google-signin/google-signin`; o celular entrega um ID token e o app chama `signInWithIdToken({ provider: 'google' })` (`src/google.ts`). O app sempre mostra a escolha de conta, mesmo se a pessoa já entrou antes, e esquece a conta Google ao sair do Ponto ou excluir a conta. O botão só aparece no Android.
+  - **Tela de entrar (T1/T2):** campos, botão **Entrar**, link **Esqueci minha senha**, botão **Entrar com Google** (com o "G" colorido) e **Criar conta**. Criando conta, o botão vira "Criar conta com Google"; na recuperação de senha, some.
+  - **Perfil:** "Conectar Google" liga uma conta Google à conta aberta (`linkIdentity`, precisa de "Allow manual linking" ligado no Supabase). Se a conta Google já for de outra conta do Ponto, avisa "Essa conta Google já está ligada a outra conta do Ponto". Quem entrou só com o Google não tem senha: o botão vira "Criar senha", que abre `nova-senha` sem pedir a senha atual e marca `tem_senha` nos metadados do usuário.
+  - **Mesmo e-mail:** quem já tinha conta com e-mail e senha e entra com o Google do mesmo e-mail cai na conta de sempre (vínculo automático do Supabase, com e-mail verificado nas duas).
+  - **Foto:** conta nova criada com o Google já vem com a foto (gatilho `handle_new_user`, que lê `avatar_url` ou `picture`). Quem já tinha conta fica com a foto do Google ao entrar com ele ou ao conectar, **só se o perfil estiver sem foto**; uma foto escolhida no Ponto nunca é trocada. Se a pessoa apagar a foto e entrar de novo com o Google, a do Google volta.
+  - **Erros:** cancelar não mostra nada. Sem Google Play Services: "Este celular não tem o Google Play Services atualizado". Configuração errada (DEVELOPER_ERROR, código 10, Client ID ou SHA-1): "O login com Google não está configurado neste app". Nos dois casos, a pessoa entra com e-mail e senha.
+  - **Configuração:** projeto `br-com-ponto-app` no Google Cloud/Firebase. Dois Client IDs OAuth: o **Web** (vai no app, em `GOOGLE_WEB_CLIENT_ID`, e no Supabase em Authentication → Providers → Google, com o secret) e o **Android** (pacote `br.com.ponto.app` e o SHA-1 da chave de assinatura do EAS). O Client ID não é segredo. Enquanto a tela de consentimento estiver em **Teste**, só entram as contas cadastradas em "Usuários de teste"; para abrir a todos, publicar a tela de consentimento (só pede nome, e-mail e foto, sem revisão do Google).
+  - **Para a Play Store:** a loja assina o app com outra chave; será preciso um segundo Client ID Android com o SHA-1 da assinatura da Play (Play Console → Integridade do app).
+  - **iOS (a fazer):** a App Store exige "Sign in with Apple" quando o app oferece login com Google.
 - **Links do e-mail:** voltam para o app em `ponto://entrar` (o **Site URL** em Authentication → URL Configuration). O app usa PKCE: o link traz um código que só loga no celular em que foi pedido, nunca a sessão pronta. Em outro aparelho, a confirmação vale e a pessoa entra com a senha; a recuperação precisa ser pedida de novo. A recuperação volta com `?recuperar=1` e abre `nova-senha`, que só abre por esse caminho.
-- Vínculo manual de identidades em Configurações ("Conectar Google" e "Definir senha").
+- Vínculo manual de identidades no Perfil ("Conectar Google" e "Criar senha"), feito na 0.3.0.
 - **Vínculo automático** só para e-mails verificados nas duas identidades. Esse é o comportamento padrão do Supabase; confirme que a confirmação de e-mail está obrigatória.
 
 ### 10.2 Permissões e RLS
@@ -441,8 +452,8 @@ O histórico de status e as participações passadas são mantidos, ligados ao p
 
 | # | Tela | Conteúdo e ações principais |
 |---|---|---|
-| T1 | Boas-vindas / Login | "Entrar com Google" e "Entrar com e-mail" |
-| T2 | E-mail | Entrar, criar conta, esqueci a senha. "Nova senha" (`nova-senha`): pelo link do e-mail ou pelo Perfil, que pede a senha atual. Trocar a senha desconecta os outros aparelhos. |
+| T1 | Boas-vindas / Login | Uma tela só (`entrar`), na ordem: e-mail e senha, "Entrar", "Esqueci minha senha", "Entrar com Google" (Android, com o logo) e "Criar conta" (10.1). |
+| T2 | E-mail | Entrar, criar conta (com "Criar conta com Google"), esqueci minha senha. "Nova senha" (`nova-senha`): pelo link do e-mail ou pelo Perfil, que pede a senha atual. Trocar a senha desconecta os outros aparelhos. |
 | T3 | Completar perfil | Nome, foto (opcional) e fuso (detectado). Aparece só se faltar nome. (Ainda sem tela própria: nome e foto ficam no Perfil.) |
 | T4 | Início | Convites pendentes (eventos, grupos e pedidos de amizade), próximos eventos (com o próprio RSVP e status), eventos passados recentes e o botão "Criar evento". Nos passados, o selo mostra como a pessoa terminou, inclusive "Sem confirmação". Deslizar o cartão para a direita edita (organizador, antes do início); para a esquerda, exclui da lista: antes do início, o organizador cancela o evento e o convidado responde "Não vou"; depois, só esconde. O toque longo mostra as mesmas opções. |
 | T5 | Criar / editar evento | Título, data e hora, ponto de encontro (nome e link do mapa, ou um pino), antecedência do alerta, prazo para responder, duração prevista (padrão 6 h) e política de timeout (padrão: só sinalizar). Durante o pedal, só a duração pode mudar. |
@@ -797,4 +808,4 @@ O resultado decide entre a seção 9.2 e o plano B.
 7. Consulta de nome (INPI, lojas, domínio) e publicação.
 
 ## 17. Contas e configuração necessárias
-Supabase (com `pg_cron` e `pg_net` ativados), Expo (EAS), Firebase (FCM), Apple Developer (push, Time Sensitive e Associated Domains), Google Play Console, um domínio com o subdomínio de convite e o Sentry.
+Supabase (com `pg_cron` e `pg_net` ativados, e o provedor Google com "Allow manual linking"), Expo (EAS), Firebase (FCM), Google Cloud (Client IDs OAuth Web e Android e a tela de consentimento, 10.1), Apple Developer (push, Time Sensitive e Associated Domains), Google Play Console, um domínio com o subdomínio de convite e o Sentry.
