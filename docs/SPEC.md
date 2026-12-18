@@ -2,6 +2,8 @@
 
 > Versão 0.3 · 10/12/2026 · Fonte: `RESUMO-PONTO.md` e migrations `001` a `004`
 >
+> **Administração do app (18/12/2026, P23, para versão futura):** tela escondida no Perfil, só para quem está em `app_admins`, com números agregados de uso, avisos, versões e erros, sem dados de pessoas. Para medir a meta do MVP, falta gravar se o status veio da notificação ou do app.
+>
 > **Indicações com link de afiliado (17/12/2026, P22, pesquisa para versão futura):** as lojas permitem; o Mercado Livre parece não aceitar divulgação em grupos fechados (confirmar com o suporte); afiliado é publicidade para o CONAR; e, se o Ponto ganhar dinheiro, a previsão do tempo precisa de plano pago ou de outra fonte.
 >
 > **Previsão do tempo no painel (17/12/2026, migration `023_previsao_do_tempo.sql`):** a parte 1 da P21. Em evento com pino, o painel mostra o tempo hora a hora do início ao término previsto, com avisos de trovoada, chuva, vento, calor, frio e UV, pela Edge Function `forecast` (Open-Meteo, com cache de 1 h no servidor).
@@ -40,7 +42,7 @@ App mobile (iOS e Android) que mostra, em tempo real, em que etapa cada particip
 - Exclusão de conta (LGPD).
 
 ### 2.2 Fora do MVP
-Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS. QR code de emergência (P15). Itens do grupo, "Eu levo" (parte 3 da P16). Previsão do tempo e das ondas para grupos de surf (P21; o tempo no painel já foi feito). Indicações de produtos com link de afiliado no grupo (P22).
+Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS. QR code de emergência (P15). Itens do grupo, "Eu levo" (parte 3 da P16). Previsão do tempo e das ondas para grupos de surf (P21; o tempo no painel já foi feito). Indicações de produtos com link de afiliado no grupo (P22). Tela de administração com números de uso (P23).
 
 > As tabelas `external_connections` e `external_connection_tokens` (Strava) já existem no schema, mas não aparecem na interface no MVP.
 
@@ -700,6 +702,45 @@ Referência visual: o protótipo HTML do painel.
   **Antes de decidir:** (1) perguntar ao suporte de afiliados do Mercado Livre se um app de grupos fechados vale como canal; (2) decidir quem ganha: só os admins (B), o Ponto (aí a previsão muda) ou ninguém (A); (3) escrever os termos de uso para conteúdo publicado e a parte de publicidade da política de privacidade.
 
   Fontes consultadas: [Mercado Livre: compartilhamento de afiliados](https://www.mercadolivre.com.br/l/afiliados-compartilhamento-de-publicacao) (citada em [Hunter Hub](https://hunterhub.com.br/blog/programa-de-afiliados-mercado-livre-como-funciona-comissao-afiliados-ml/) e [Afiliados Mercado Livre](https://afiliadosmercadolivre.com/onde-divulgar-link-afiliado-mercado-livre/)); [Google Play: declaração de anúncios](https://support.google.com/googleplay/android-developer/answer/9859455) e [conteúdo de usuários](https://support.google.com/googleplay/android-developer/answer/9876937); [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/); [Migalhas: guia CONAR 2026](https://www.migalhas.com.br/depeso/456124/guia-conar-2026-o-que-todo-influenciador-precisa-saber-agora) e [UAI: link de afiliado é publicidade](https://www.uai.com.br/networking-e-negocios/2026/09/23/ganha-comissao-com-link-de-afiliado-para-o-conar-isso-ja-e-publicidade/); [Open-Meteo: termos](https://open-meteo.com/en/terms) e [preços](https://open-meteo.com/en/pricing).
+
+- **P23 — Administração do app (acompanhar o uso). Registrada em 18/12/2026; nada feito.** Uma tela para quem administra o Ponto ver como o app está sendo usado e se está funcionando, sem abrir o painel do Supabase. As lojas permitem uma área escondida de administração. O cuidado é com a privacidade.
+
+  **Princípios.**
+  - **Só números agregados.** O administrador vê "120 pessoas ativas nos últimos 7 dias", e não quem foi a qual evento. Ficam de fora:
+    - nome, e-mail e foto;
+    - eventos, grupos e listas de uma pessoa;
+    - os dados de emergência e de saúde, e quem os abriu (012);
+    - o texto do "Parei no caminho".
+  - **Grupos pequenos não aparecem.** Uma contagem menor que 5 aparece como "menos de 5", para um número não revelar uma pessoa (por exemplo, "1 conta excluída hoje").
+  - **Primeira versão sem ações:** nada de bloquear conta ou apagar evento. Se a P22 sair, a remoção de indicações denunciadas entra aqui, com registro de quem removeu.
+  - **Política de privacidade:** hoje a spec diz que o app não mede uso (seção 13). Com esta tela, a política passa a dizer que há estatísticas agregadas de uso, sem identificar pessoas, para melhorar o app (legítimo interesse, LGPD art. 7º, IX).
+
+  **Quem é administrador.**
+  - Tabela `app_admins` (`user_id`, `added_at`, `added_by`), com RLS e sem policies: só `service_role` grava. A primeira pessoa é incluída por SQL no painel do Supabase. Ninguém vira administrador mudando o próprio perfil, e a coluna não fica em `profiles`.
+  - `public.is_app_admin()`: o app usa para mostrar ou esconder a entrada "Administração" no Perfil.
+  - `public.admin_stats(p_days int default 30)`: `security definer`, recusa com `ERR_NOT_ADMIN` quem não está em `app_admins` e devolve um `jsonb` com os números abaixo. Esconder a tela não é a proteção: a função é que recusa.
+  - Exclusão de conta (10.3) tira a pessoa de `app_admins`.
+
+  **O que a tela mostra** (Perfil → "Administração", período de 7, 30 ou 90 dias):
+
+  | Bloco | Números | Fonte hoje |
+  |---|---|---|
+  | **Pessoas** | contas no total e novas por semana; ativas em 7 e 30 dias; contas excluídas no período | `profiles` (`created_at`, `deleted_at`); "ativa" pede um campo novo (abaixo) |
+  | **Eventos** | criados, cancelados e encerrados; confirmados por evento (média); eventos com pino; duração média | `events`, `event_participants` |
+  | **Meta do MVP** | % dos confirmados que atualizaram o status no prazo; % das marcações feitas pelo botão da notificação, pelo app e pelo automático (P19) | `event_status_log`; o canal pede um campo novo (abaixo) |
+  | **Recursos** | grupos e tamanho médio; votações criadas e votos; listas do que levar usadas; saídas do grupo (022); "Sem confirmação" no fim (021) | tabelas de cada recurso |
+  | **Avisos (push)** | enviados, com falha e descartados, por tipo; tokens ativos por plataforma | `push_deliveries`, `device_tokens` |
+  | **Versões** | aparelhos por versão do app (para saber quando dá para parar de dar suporte a uma versão antiga) | pede um campo novo (abaixo) |
+  | **Previsão do tempo** | buscas na Open-Meteo por dia, comparadas ao limite gratuito de 10 mil | `forecast_cache` só guarda a última busca: pede um contador |
+  | **Erros** | atalho para o Sentry | Sentry |
+
+  **O que falta no banco para medir.**
+  1. **Canal do status:** `event_status_log.channel` (`push_action`, `app`, `queue`), preenchido por `set_readiness`, que recebe um parâmetro novo opcional. **Sem isso, a métrica de sucesso do MVP (seção 1) não pode ser medida.** Vale fazer antes do teste com o grupo real, mesmo sem a tela.
+  2. **Pessoa ativa:** `profiles.last_active_on date`, com só o dia e sem hora, gravado no máximo uma vez por dia quando o app abre.
+  3. **Versão do app:** `device_tokens.app_version` e `runtime_version`, gravados quando o token é registrado ou atualizado.
+  4. **Contador da previsão:** uma linha por dia em `forecast_calls (day, calls)`, incrementada pela função `forecast` quando busca na Open-Meteo.
+
+  **Mais adiante, se fizer falta:** gráficos por semana; exportar CSV; um segundo nível de administração com ações (bloquear conta por abuso, apagar conteúdo denunciado), com registro de quem fez o quê; e entrada do administrador com segundo fator.
 
 ## 15. Plano de testes
 
