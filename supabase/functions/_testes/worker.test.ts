@@ -375,6 +375,16 @@ Deno.test("convite avisa das votações abertas", () => {
   assertEquals(duas.body.includes("Tem votação: Rota e Parada do café."), true);
 });
 
+Deno.test("lembrete do convite: outro título, mesmo corpo e mesmos botões (025)", () => {
+  const convite = montarConteudo(entrega({ kind: "event_invite", subject_name: "Ana", payload: {} }));
+  const lembrete = montarConteudo(entrega({ kind: "event_invite", subject_name: "Ana", payload: { reminder: true } }));
+  assertEquals(convite.title, "Ana convidou você");
+  assertEquals(lembrete.title, "Ana está esperando sua resposta");
+  assertEquals(lembrete.body, convite.body);
+  assertEquals(lembrete.data, convite.data);
+  assertEquals(lembrete.categoryId, "invite");
+});
+
 // ------------------------------------------------ lista do que levar (020)
 Deno.test("prontidão mostra o andamento da lista e o obrigatório que falta", () => {
   const antes = new Date("2026-12-12T10:00:00Z");

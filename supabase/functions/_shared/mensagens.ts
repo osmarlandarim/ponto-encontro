@@ -32,6 +32,7 @@ export interface DadosExtras {
   no_votes?: boolean;
   polls?: string[];     // event_invite: votações abertas do evento
   required?: string[];  // event_invite: itens obrigatórios
+  reminder?: boolean;   // event_invite: lembrete de quem organiza (025)
   items?: string[];     // required_added: os obrigatórios novos
   list_done?: number;   // readiness: andamento da lista da pessoa
   list_total?: number;
@@ -239,7 +240,8 @@ export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
     case "event_invite": {
       const obrigatorios = e.payload?.required ?? [];
       return {
-        title: `${quem} convidou você`,
+        // Lembrete (025): mesmo push e mesmos botões, outro título
+        title: e.payload?.reminder ? `${quem} está esperando sua resposta` : `${quem} convidou você`,
         body: `${titulo}, ${dia(e.starts_at!, tz)} às ${hora(e.starts_at!, tz)}.${votacoesAbertas(e.payload?.polls)}${
           obrigatorios.length ? ` Obrigatório levar: ${enumerar(obrigatorios)}.` : ""
         } Você vai?`,

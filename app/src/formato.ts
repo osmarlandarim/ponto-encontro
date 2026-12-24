@@ -59,6 +59,8 @@ const ERROS: Record<string, string> = {
   ERR_TOO_EARLY: 'O prazo para responder ainda não passou: marque "A caminho" no seu status.',
   ERR_INVALID_DISTANCE: 'Digite uma distância entre 0 e 500 km.',
   ERR_NOT_ORGANIZER: 'Só quem organiza o evento pode fazer isso.',
+  ERR_NOT_ALLOWED: 'Só quem organiza o evento (ou o dono e os admins do grupo) pode fazer isso.',
+  ERR_NOT_INVITED: 'Essa pessoa já respondeu ao convite.',
   ERR_INVALID_DURATION: 'A duração precisa ficar entre 30 min e 24 h.',
   ERR_INVALID_WINDOW: 'O alerta precisa ser entre 5 min e 3 h antes, com prazo de resposta menor que a antecedência.',
   ERR_INVALID_FIELD: 'Não foi possível salvar essa alteração.',

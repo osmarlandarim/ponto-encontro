@@ -307,7 +307,7 @@ export default function Painel() {
 
       {!fim && !cancelado ? <CartaoPrevisao evento={evento} /> : null}
 
-      <Participantes evento={evento} agora={agora} eu={eu} />
+      <Participantes evento={evento} agora={agora} eu={eu} podeLembrar={podeEncerrar && !cancelado && !fim && agora < inicio} />
 
       <Votacoes eventoId={evento.id} inicio={evento.starts_at} eu={eu} podeVotar={!!eu_ && eu_.rsvp !== 'declined'} encerrado={fim} agora={agora} />
 
@@ -489,8 +489,56 @@ function Cabecalho({ evento: e, agora }: { evento: Evento; agora: number }) {
   );
 }
 
-function Participantes({ evento: e, agora, eu }: { evento: Evento; agora: number; eu: string }) {
+/** Situação do convite de quem não respondeu (invite_reminders, migration 025). */
+type Lembrete = { user_id: string; last_sent_at: string | null; reminders: number; next_at: string | null };
+
+function Participantes({ evento: e, agora, eu, podeLembrar }: { evento: Evento; agora: number; eu: string; podeLembrar: boolean }) {
   const fechado = encerrado(e, agora);
+  // Lembrar o convite (R-27): organizador e dono/admins do grupo, antes do início
+  const [lembretes, setLembretes] = useState<Record<string, Lembrete>>({});
+  const [lembrando, setLembrando] = useState<string | null>(null);   // user_id, ou '*' para todos
+  const pendentes = e.event_participants.filter((p) => p.rsvp === 'invited').map((p) => p.user_id).join(',');
+  const [leitura, setLeitura] = useState(0);   // sobe para ler de novo depois de lembrar
+  useEffect(() => {
+    if (!podeLembrar || !pendentes) return;   // a lista já não usa o que ficou
+    supabase.rpc('invite_reminders', { p_event: e.id }).then(({ data }) =>
+      setLembretes(Object.fromEntries(((data ?? []) as Lembrete[]).map((l) => [l.user_id, l]))));
+  }, [e.id, podeLembrar, pendentes, leitura]);
+  const lerLembretes = () => setLeitura((n) => n + 1);
+
+  const podeLembrarAgora = (p: Participante) => {
+    const l = lembretes[p.user_id];
+    return podeLembrar && !!l?.next_at && new Date(l.next_at).getTime() <= agora;
+  };
+
+  async function lembrar(p?: Participante) {
+    setLembrando(p ? p.user_id : '*');
+    const { data, error } = await supabase.rpc('remind_invite', { p_event: e.id, ...(p ? { p_user: p.user_id } : {}) });
+    setLembrando(null);
+    if (error) Alert.alert('Não deu para lembrar', mensagemDeErro(error));
+    else if (!data) Alert.alert('Nenhum lembrete enviado', 'Quem ainda não respondeu foi lembrado há menos de 1 h ou já recebeu 3 lembretes.');
+    else if (!p) Alert.alert('Lembrete enviado', data === 1 ? '1 pessoa recebeu o convite de novo.' : `${data} pessoas receberam o convite de novo.`);
+    lerLembretes();
+  }
+
+  function lembrarTodos(n: number) {
+    Alert.alert('Lembrar quem não respondeu?', n === 1 ? '1 pessoa recebe o convite de novo.' : `${n} pessoas recebem o convite de novo.`, [
+      { text: 'Agora não', style: 'cancel' },
+      { text: 'Lembrar', onPress: () => lembrar() },
+    ]);
+  }
+
+  // Na lista "Ainda não responderam", para quem pode lembrar
+  function infoConvite(p: Participante): string | undefined {
+    const l = lembretes[p.user_id];
+    if (!podeLembrar || !l?.last_sent_at) return undefined;
+    const partes = [l.reminders > 0
+      ? `${l.reminders === 1 ? 'Lembrado' : `Lembrado ${l.reminders}x`} ${ha(l.last_sent_at, agora)}`
+      : `Convidado ${ha(l.last_sent_at, agora)}`];
+    if (!l.next_at) partes.push('sem mais lembretes');
+    else if (new Date(l.next_at).getTime() > agora) partes.push(`lembrar de novo às ${hora(l.next_at)}`);
+    return partes.join(' · ');
+  }
   const grupos = useMemo(() => {
     const ps = e.event_participants;
     const ordem = (p: Participante) => ORDEM.indexOf(situacaoDe(p, fechado) ?? 'pending');
@@ -500,10 +548,10 @@ function Participantes({ evento: e, agora, eu }: { evento: Evento; agora: number
       return (b.readiness_updated_at ?? '').localeCompare(a.readiness_updated_at ?? '');
     });
     return [
-      { titulo: 'Quem vem', lista: confirmados, comStatus: true },
-      { titulo: 'Talvez', lista: ps.filter((p) => p.rsvp === 'maybe'), comStatus: false },
-      { titulo: 'Ainda não responderam', lista: ps.filter((p) => p.rsvp === 'invited'), comStatus: false },
-      { titulo: 'Não vão', lista: ps.filter((p) => p.rsvp === 'declined'), comStatus: false },
+      { titulo: 'Quem vem', lista: confirmados, comStatus: true, convite: false },
+      { titulo: 'Talvez', lista: ps.filter((p) => p.rsvp === 'maybe'), comStatus: false, convite: false },
+      { titulo: 'Ainda não responderam', lista: ps.filter((p) => p.rsvp === 'invited'), comStatus: false, convite: true },
+      { titulo: 'Não vão', lista: ps.filter((p) => p.rsvp === 'declined'), comStatus: false, convite: false },
     ].filter((g) => g.lista.length > 0);
   }, [e.event_participants, fechado]);
 
@@ -527,6 +575,10 @@ function Participantes({ evento: e, agora, eu }: { evento: Evento; agora: number
       {grupos.map((g) => (
         <View key={g.titulo} style={{ gap: esp[3] }}>
           <Secao>{`${g.titulo} · ${g.lista.length}`}</Secao>
+          {g.convite && g.lista.filter(podeLembrarAgora).length > 1 ? (
+            <Botao titulo="Lembrar todos" Icone={Bell} tipo="secundario" compacto carregando={lembrando === '*'}
+              disabled={lembrando !== null} onPress={() => lembrarTodos(g.lista.filter(podeLembrarAgora).length)} />
+          ) : null}
           <Lista>
             {g.lista.map((p, i) => (
               <ItemLista
@@ -535,8 +587,13 @@ function Participantes({ evento: e, agora, eu }: { evento: Evento; agora: number
                 nome={p.user_id === eu ? `${nomeDe(p)} (você)` : nomeDe(p)}
                 url={p.profiles?.avatar_url}
                 linhas={p.stopped_at ? 5 : 2}
-                info={(g.comStatus && detalhe(p)) || (p.user_id === e.organizer_id ? 'Organizador' : undefined)}
-                direita={g.comStatus ? <Selo p={p} fechado={fechado} /> : null}
+                info={(g.comStatus && detalhe(p)) || (g.convite && infoConvite(p))
+                  || (p.user_id === e.organizer_id ? 'Organizador' : undefined)}
+                direita={g.comStatus ? <Selo p={p} fechado={fechado} />
+                  : g.convite && podeLembrarAgora(p) ? (
+                    <Botao titulo="Lembrar" Icone={Bell} tipo="secundario" compacto carregando={lembrando === p.user_id}
+                      disabled={lembrando !== null} accessibilityLabel={`Lembrar ${nomeDe(p)} do convite`} onPress={() => lembrar(p)} />
+                  ) : null}
               />
             ))}
           </Lista>
