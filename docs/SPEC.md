@@ -48,7 +48,7 @@ App mobile (iOS e Android) que mostra, em tempo real, em que etapa cada particip
 - Exclusão de conta (LGPD).
 
 ### 2.2 Fora do MVP
-Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). ETA, estatísticas de pontualidade e Strava (fase 3). Login por telefone/SMS. QR code de emergência (P15). Itens do grupo, "Eu levo" (parte 3 da P16). Previsão do tempo e das ondas para grupos de surf (P21; o tempo no painel já foi feito). Indicações de produtos com link de afiliado no grupo (P22). Tela de administração com números de uso (P23).
+Eventos repetidos (recorrência), mapa integrado, histórico de eventos (fase 2). ETA, estatísticas de pontualidade e Strava (fase 3; resumo do pedal pelo Strava ou .fit, P26). Login por telefone/SMS. QR code de emergência (P15). Itens do grupo, "Eu levo" (parte 3 da P16). Previsão do tempo e das ondas para grupos de surf (P21; o tempo no painel já foi feito). Indicações de produtos com link de afiliado no grupo (P22). Tela de administração com números de uso (P23).
 
 > As tabelas `external_connections` e `external_connection_tokens` (Strava) já existem no schema, mas não aparecem na interface no MVP.
 
@@ -792,6 +792,13 @@ Referência visual: o protótipo HTML do painel.
   - **Começar dentro da cerca:** quem marca "A caminho" já perto da praça (menos de 1,5 km) não gera aviso; o Android avisa o estado inicial e o app ignora, como já faz com a cerca de saída do grupo.
   - **No banco (esboço):** `event_participants.approaching_at` (quando entrou na cerca, só uma vez) e uma função `mark_approaching(p_event)`, que confere as regras, grava e enfileira o push `approaching` (sai pela fila e pelo worker de sempre, com dedupe por pessoa e evento). Coluna `events.approach_radius_m?` se o organizador escolher o tamanho.
   - **Depois (fase 3):** o tempo real pelo caminho, acompanhando a posição de quem está "A caminho" e consultando um serviço de rotas (Google ou Mapbox). Mais preciso, mas gasta mais bateria, tem custo por consulta e manda a posição para fora do celular com frequência. É o "ETA" já previsto para a fase 3 (seção 1).
+- **P26 — Resumo do pedal pelo Strava ou pelo arquivo .fit. Sugestão (27/12/2026), para uma versão futura; nada feito.** Hoje o único dado do pedal em si é a distância, opcional, que a pessoa digita ao tocar em "Finalizei" (R-ST3). A ideia é preencher os números do pedal sem ninguém digitar e mostrar no fim do evento um resumo do grupo, por exemplo "42 km, 680 m de subida, 1h52 em movimento".
+  - **O que dá para ter:** distância, tempo em movimento, subida acumulada e velocidade média (e máxima). Frequência cardíaca, potência e cadência só para quem tem os sensores; ficam de fora do resumo do grupo.
+  - **1º Strava (caminho principal):** a maioria já manda a atividade sozinha do Garmin, Wahoo ou Coros para o Strava. A pessoa conecta a conta uma vez no Perfil (OAuth); depois do "Finalizei", o app busca a atividade dela que cruza o horário do evento e preenche os números. Usa as tabelas `external_connections` e `external_connection_tokens`, que já existem sem uso (seção 2.2). Se houver mais de uma atividade no horário, a pessoa escolhe. O token fica só no servidor (Edge Function), nunca no app.
+  - **2º .fit ou .gpx pelo "Compartilhar" do Android (complemento):** para quem não usa Strava. A pessoa compartilha o arquivo do app do aparelho para o GIRO LR, e o app lê o resumo no próprio celular. Pegar o .fit no celular é difícil (o Garmin Connect e o Wahoo não oferecem isso com facilidade), então poucos vão usar.
+  - **Depois:** Health Connect, do Android. Recebe dados do Garmin e de outros apps, mas a distância e a subida chegam de forma irregular.
+  - **Privacidade:** o arquivo e a atividade trazem o trajeto completo, que mostra onde a pessoa mora. Lemos só os números e descartamos o trajeto; o banco guarda só o resumo. Nada é buscado sem a pessoa ter conectado a conta ou compartilhado o arquivo.
+  - **No banco (esboço):** em `event_participants`, além de `distance_km`: `moving_time_s?`, `elevation_gain_m?`, `avg_speed_kmh?` e `activity_source?` (`manual` | `strava` | `file`). A distância vinda do Strava ou do arquivo substitui a digitada, e a pessoa ainda pode corrigir. No painel encerrado, o resumo do grupo soma e tira a média só de quem tem dados.
 
 ## 15. Plano de testes
 
