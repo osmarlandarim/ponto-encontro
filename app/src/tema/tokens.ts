@@ -1,8 +1,8 @@
-// Tokens do padrão visual do Ponto (design system "Ponto", project/tokens.json).
+// Tokens do padrão visual do GIRO LR (design system "GIRO LR", project/tokens.json).
 // Mudou lá? Mude aqui: os nomes são os mesmos.
-// GIRO LR (27/12/2026): destaque em verde, como o ícone (neon no escuro, verde-escuro
-// no claro), e "No ponto" em turquesa para não se confundir com ele. O design system
-// "Ponto" ainda tem o coral.
+// 27/12/2026: destaque em verde, como o ícone (neon no escuro, verde-escuro no claro),
+// e "No ponto" em turquesa para não se confundir com ele. O design system já tem
+// essas mesmas cores.
 
 export const cores = {
   claro: {
