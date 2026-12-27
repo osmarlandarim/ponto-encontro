@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { Alert, Linking, Pressable, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import * as Notifications from 'expo-notifications';
-import { Backpack, Bell, HeartPulse, KeyRound, LogOut } from 'lucide-react-native';
+import { Backpack, Bell, Check, HeartPulse, KeyRound, LogOut } from 'lucide-react-native';
 import { supabase } from '../../supabase';
 import { useSessao } from '../../sessao';
 import { mensagemDeErro } from '../../formato';
@@ -11,10 +11,45 @@ import { desregistrarToken, registrarToken } from '../../notificacoes';
 import { Aviso, Botao, Campo, Chave, Secao, Tela, Texto } from '../../componentes/ui';
 import { FotoEditavel } from '../../componentes/foto';
 import { caminhoDaUrl, urlDaFoto } from '../../fotos';
-import { esp, useCores } from '../../tema';
+import {
+  coresDestaque, esp, raio, trocarCorDestaque, useCorDestaque, useCores, useEscuro, type CorDestaque,
+} from '../../tema';
 import { textoVersao, verificarAtualizacoes } from '../../atualizacao';
 import { conectarGoogle, googleDisponivel, sairDoGoogle } from '../../google';
 import { chegadaAutoLigada, desligarChegadaAuto, ligarChegadaAuto, sincronizarCercas, temPermissaoSegundoPlano } from '../../chegadaAutomatica';
+
+// Bolinhas com as cores de destaque; a escolhida tem um check. Troca na hora, sem "Salvar".
+function EscolhaCor() {
+  const c = useCores();
+  const escuro = useEscuro();
+  const atual = useCorDestaque();
+  return (
+    <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+      {(Object.keys(coresDestaque) as CorDestaque[]).map((k) => {
+        const p = coresDestaque[k][escuro ? 'escuro' : 'claro'];
+        const sel = k === atual;
+        return (
+          <Pressable key={k} onPress={() => trocarCorDestaque(k)}
+            accessibilityRole="radio" accessibilityState={{ checked: sel }} accessibilityLabel={coresDestaque[k].nome}
+            style={({ pressed }) => ({ alignItems: 'center', gap: esp[1], minWidth: 56, opacity: pressed ? 0.7 : 1 })}>
+            <View style={{
+              width: 48, height: 48, borderRadius: raio.pilula, alignItems: 'center', justifyContent: 'center',
+              borderWidth: 3, borderColor: sel ? c.texto : 'transparent',
+            }}>
+              <View style={{
+                width: 38, height: 38, borderRadius: raio.pilula, backgroundColor: p.destaque,
+                alignItems: 'center', justifyContent: 'center',
+              }}>
+                {sel ? <Check size={22} color={p.sobreDestaque} strokeWidth={3} /> : null}
+              </View>
+            </View>
+            <Texto estilo="legenda" cor={sel ? c.texto : c.textoSuave}>{coresDestaque[k].nome}</Texto>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
 
 export default function Perfil() {
   const sessao = useSessao();
@@ -227,6 +262,10 @@ export default function Perfil() {
       <Secao>Emergência</Secao>
       <Texto suave>Contatos e dados de saúde que quem está com você no encontro pode ver se algo acontecer.</Texto>
       <Botao titulo="Dados de emergência" Icone={HeartPulse} tipo="secundario" onPress={() => router.push('/emergencia')} />
+
+      <Secao>Tema</Secao>
+      <Texto suave>A cor dos botões, das abas e dos destaques. Vale só neste celular.</Texto>
+      <EscolhaCor />
 
       <Secao>Conta</Secao>
       {temGoogle ? <Texto suave>Conta Google conectada.</Texto> : googleDisponivel ? (

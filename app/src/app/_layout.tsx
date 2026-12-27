@@ -17,16 +17,19 @@ import { enviarPendentes, enviarStatus, useFila } from '../fila';
 import { enviarMarcas } from '../lista';
 import { emRecuperacao } from '../recuperacao';
 import { supabase } from '../supabase';
-import { fonte, useCores } from '../tema';
+import { carregarCorDestaque, fonte, useCorCarregada, useCores } from '../tema';
 import {
   ACAO_VER_OBRIGATORIOS, apresentarDoPush, configurarNotificacoes, extrairDadosDoPush, registrarToken, responderAcao,
 } from '../notificacoes';
 
 SplashScreen.preventAutoHideAsync();
+carregarCorDestaque();
 
 export default function Raiz() {
   const [fontes, erroFontes] = useFonts({ Figtree_400Regular, Figtree_600SemiBold, Figtree_700Bold });
-  const pronto = fontes || !!erroFontes;
+  // Espera a cor do tema escolhida no Perfil, para a primeira tela não piscar em verde
+  const corCarregada = useCorCarregada();
+  const pronto = (fontes || !!erroFontes) && corCarregada;
   useOrientacao();
 
   useEffect(() => {
