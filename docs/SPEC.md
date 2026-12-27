@@ -782,6 +782,15 @@ Referência visual: o protótipo HTML do painel.
   - **Pushes novos:** `join_request` (para organizador e líderes, agrupado: "3 pedidos para {título}") e `join_accepted` (para quem pediu).
   - **Em aberto:** (1) a página do evento público aparece na web para quem não tem conta, ou só no app? (2) menores de 18 podem pedir para entrar? (3) a fase 2 usa a cidade do perfil ou a localização do celular?
 
+- **P25 — "Está chegando": aviso quando alguém está a poucos minutos do ponto. Sugestão (27/12/2026), para uma versão futura; nada feito.** Exemplo: o encontro é na Praça do Japão e o grupo quer saber quem está quase lá, sem ninguém precisar mandar mensagem. Não precisa de rota em andamento: usa as cercas da marcação automática (P19), que o Android vigia com o app fechado e quase sem gastar bateria.
+  - **Como funciona:** ao marcar "A caminho", o app registra mais uma cerca em volta do pino, maior que a de chegada (cerca `c`, além da de ~200 m do "No ponto" e da de 1 km da saída do grupo, R-26). Entrar nela manda ao grupo "{nome} está chegando (a uns 1,5 km)". Depois, a cerca de 200 m marca "No ponto", como hoje.
+  - **Tamanho da cerca** (o que se anda em uns 5 minutos): bike ~1,5 km (20 km/h), a pé ~400 m, corrida ~800 m, carro na cidade ~2,5 km. Padrão pelo tipo do evento, com opção de o organizador mudar no Novo evento. Nunca menor que 2 vezes a cerca de chegada, para os dois avisos não saírem juntos.
+  - **Texto em distância, não em minutos:** a cerca mede linha reta, e um rio ou uma via expressa no meio muda o tempo de verdade. "A uns 1,5 km" é sempre verdade; "a 5 minutos" pode não ser.
+  - **Regras:** só em evento com pino; só para quem está confirmado, "A caminho" e com a marcação automática ligada; um aviso por pessoa por evento; não sai se a pessoa já está "No ponto" ou "Parei no caminho", nem se a cerca disparou antes do alerta. Quem recebe: os mesmos do aviso do grupo (9.1.2), confirmados e "talvez", sem quem silenciou o evento ou desligou os avisos do grupo. No painel, a pessoa aparece com "chegando" ao lado do "A caminho".
+  - **Começar dentro da cerca:** quem marca "A caminho" já perto da praça (menos de 1,5 km) não gera aviso; o Android avisa o estado inicial e o app ignora, como já faz com a cerca de saída do grupo.
+  - **No banco (esboço):** `event_participants.approaching_at` (quando entrou na cerca, só uma vez) e uma função `mark_approaching(p_event)`, que confere as regras, grava e enfileira o push `approaching` (sai pela fila e pelo worker de sempre, com dedupe por pessoa e evento). Coluna `events.approach_radius_m?` se o organizador escolher o tamanho.
+  - **Depois (fase 3):** o tempo real pelo caminho, acompanhando a posição de quem está "A caminho" e consultando um serviço de rotas (Google ou Mapbox). Mais preciso, mas gasta mais bateria, tem custo por consulta e manda a posição para fora do celular com frequência. É o "ETA" já previsto para a fase 3 (seção 1).
+
 ## 15. Plano de testes
 
 ### 15.1 Banco (pgTAP, rodando com `supabase test db`)
