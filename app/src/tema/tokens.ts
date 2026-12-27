@@ -1,5 +1,8 @@
 // Tokens do padrão visual do Ponto (design system "Ponto", project/tokens.json).
 // Mudou lá? Mude aqui: os nomes são os mesmos.
+// GIRO LR (27/12/2026): destaque em verde, como o ícone (neon no escuro, verde-escuro
+// no claro), e "No ponto" em turquesa para não se confundir com ele. O design system
+// "Ponto" ainda tem o coral.
 
 export const cores = {
   claro: {
@@ -10,18 +13,18 @@ export const cores = {
     bordaForte: '#8b8e93',
     texto: '#1b1c1e',
     textoSuave: '#5d6066',
-    destaque: '#c63a2e',
+    destaque: '#2f6b00',
     sobreDestaque: '#ffffff',
-    destaqueSuave: '#fbe7e3',
-    destaqueTexto: '#a52c22',
+    destaqueSuave: '#e6f4d7',
+    destaqueTexto: '#2a5e00',
     foco: '#1b1c1e',
     perigo: '#a8231b',
     statusPreparando: '#855800',
     statusPreparandoFundo: '#fff1cf',
     statusCaminho: '#1a5db0',
     statusCaminhoFundo: '#e2edfb',
-    statusChegou: '#1c7342',
-    statusChegouFundo: '#e0f3e7',
+    statusChegou: '#0f6e69',
+    statusChegouFundo: '#dcf2f0',
     statusNaovou: '#595d63',
     statusNaovouFundo: '#ebecee',
     statusPendente: '#5d6066',
@@ -34,18 +37,18 @@ export const cores = {
     bordaForte: '#6d7076',
     texto: '#f2f2ef',
     textoSuave: '#a4a7ad',
-    destaque: '#ff7d6e',
-    sobreDestaque: '#1b1c1e',
-    destaqueSuave: '#3b1f1b',
-    destaqueTexto: '#ffab9f',
+    destaque: '#8dff1a',
+    sobreDestaque: '#0a0a0a',
+    destaqueSuave: '#1f3310',
+    destaqueTexto: '#b8ff6b',
     foco: '#f2f2ef',
     perigo: '#ff9d94',
     statusPreparando: '#f3c552',
     statusPreparandoFundo: '#372b0c',
     statusCaminho: '#82b6ff',
     statusCaminhoFundo: '#14274a',
-    statusChegou: '#63d394',
-    statusChegouFundo: '#123220',
+    statusChegou: '#5ad1c9',
+    statusChegouFundo: '#0f2e2c',
     statusNaovou: '#a9adb3',
     statusNaovouFundo: '#2a2c30',
     statusPendente: '#a4a7ad',

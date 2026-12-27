@@ -68,8 +68,8 @@ export default function AmigoRecebido() {
             <Texto estilo="titulo" style={{ textAlign: 'center' }}>{pessoa.display_name}</Texto>
             <Texto suave style={{ textAlign: 'center' }}>
               {pessoa.is_me ? 'Este é o seu link de amizade. Mande para quem você quer adicionar.'
-                : pronto || pessoa.is_friend ? `Você e ${primeiro} são amigos no Ponto.`
-                : `${primeiro} quer ser seu amigo no Ponto. Amigos se convidam para eventos e grupos.`}
+                : pronto || pessoa.is_friend ? `Você e ${primeiro} são amigos no GIRO LR.`
+                : `${primeiro} quer ser seu amigo no GIRO LR. Amigos se convidam para eventos e grupos.`}
             </Texto>
           </View>
 

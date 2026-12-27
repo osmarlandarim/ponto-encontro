@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "Ponto",
+    "name": "GIRO LR",
     "slug": "ponto",
     "scheme": "ponto",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -17,7 +17,7 @@
     "android": {
       "package": "br.com.ponto.app",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0A0A0A",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -47,14 +47,14 @@
         "expo-notifications",
         {
           "defaultChannel": "readiness",
-          "color": "#c63a2e"
+          "color": "#2f6b00"
         }
       ],
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "O Ponto usa sua localização para marcar o pino do encontro e, se você ligar, a chegada e o fim automáticos.",
-          "locationAlwaysAndWhenInUsePermission": "Com a chegada automática ligada, o Ponto percebe quando você chega ao ponto de encontro ou volta para casa, mesmo com o app fechado. Sua localização fica só no celular.",
+          "locationWhenInUsePermission": "O GIRO LR usa sua localização para marcar o pino do encontro e, se você ligar, a chegada e o fim automáticos.",
+          "locationAlwaysAndWhenInUsePermission": "Com a chegada automática ligada, o GIRO LR percebe quando você chega ao ponto de encontro ou volta para casa, mesmo com o app fechado. Sua localização fica só no celular.",
           "isAndroidBackgroundLocationEnabled": true,
           "isAndroidForegroundServiceEnabled": false
         }
@@ -62,14 +62,14 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "O Ponto usa a foto que você escolher no seu perfil ou no grupo.",
-          "cameraPermission": "O Ponto usa a câmera para tirar a foto do seu perfil ou do grupo.",
+          "photosPermission": "O GIRO LR usa a foto que você escolher no seu perfil ou no grupo.",
+          "cameraPermission": "O GIRO LR usa a câmera para tirar a foto do seu perfil ou do grupo.",
           "microphonePermission": false,
           "colors": {
             "cropToolbarColor": "#f6f6f3",
-            "cropToolbarIconColor": "#c63a2e",
-            "cropToolbarActionTextColor": "#c63a2e",
-            "cropBackButtonIconColor": "#c63a2e",
+            "cropToolbarIconColor": "#2f6b00",
+            "cropToolbarActionTextColor": "#2f6b00",
+            "cropBackButtonIconColor": "#2f6b00",
             "cropBackgroundColor": "#121314"
           }
         }

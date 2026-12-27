@@ -244,7 +244,7 @@ export default function DetalheGrupo() {
         <>
           <Secao>Convidar</Secao>
           <Botao titulo="Compartilhar link do grupo" Icone={Share2} largo onPress={compartilhar} />
-          <Texto estilo="legenda" suave>Quem abrir o link entra no grupo, mesmo sem ser seu amigo no Ponto.</Texto>
+          <Texto estilo="legenda" suave>Quem abrir o link entra no grupo, mesmo sem ser seu amigo no GIRO LR.</Texto>
           <Botao titulo="Trocar link" Icone={Link2} tipo="discreto" onPress={trocarLink} />
 
           {amigosFora.length > 0 ? (

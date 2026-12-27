@@ -34,7 +34,7 @@ async function pedirToken(): Promise<{ token: string; foto: string | null } | nu
 }
 
 // Quem não tem foto no perfil fica com a da conta Google. Só preenche o vazio:
-// nunca troca uma foto escolhida no Ponto. (Conta nova já vem com ela pelo
+// nunca troca uma foto escolhida no GIRO LR. (Conta nova já vem com ela pelo
 // gatilho handle_new_user; isto cobre quem já tinha conta.)
 async function usarFotoDoGoogle(foto: string | null) {
   if (!foto) return;
@@ -64,7 +64,7 @@ export async function entrarComGoogle(): Promise<Resultado> {
     const g = await pedirToken();
     if (!g) return { ok: false, cancelado: true };
     const { error } = await supabase.auth.signInWithIdToken({ provider: 'google', token: g.token });
-    if (error) return { ok: false, erro: 'O Google confirmou sua conta, mas o Ponto não conseguiu entrar. Tente de novo.' };
+    if (error) return { ok: false, erro: 'O Google confirmou sua conta, mas o GIRO LR não conseguiu entrar. Tente de novo.' };
     await usarFotoDoGoogle(g.foto);
     return { ok: true };
   } catch (e) {
@@ -82,7 +82,7 @@ export async function conectarGoogle(): Promise<Resultado> {
       const jaUsada = /already|exists|identity_already/i.test(`${error.code ?? ''} ${error.message}`);
       return {
         ok: false,
-        erro: jaUsada ? 'Essa conta Google já está ligada a outra conta do Ponto.' : 'Não deu para conectar o Google agora. Tente de novo.',
+        erro: jaUsada ? 'Essa conta Google já está ligada a outra conta do GIRO LR.' : 'Não deu para conectar o Google agora. Tente de novo.',
       };
     }
     await supabase.auth.refreshSession().catch(() => undefined);
@@ -93,7 +93,7 @@ export async function conectarGoogle(): Promise<Resultado> {
   }
 }
 
-/** Ao sair do Ponto, esquece também a conta Google escolhida. */
+/** Ao sair do GIRO LR, esquece também a conta Google escolhida. */
 export async function sairDoGoogle() {
   if (!googleDisponivel) return;
   configurar();

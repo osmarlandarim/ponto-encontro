@@ -94,7 +94,7 @@ export default function Pessoas() {
     carregar();
     const id = (data as { id: string } | null)?.id;
     if (id) {
-      Alert.alert('Chamar mais gente?', 'Mande o link do grupo pelo WhatsApp. Quem abrir entra no grupo, mesmo sem ser seu amigo no Ponto.', [
+      Alert.alert('Chamar mais gente?', 'Mande o link do grupo pelo WhatsApp. Quem abrir entra no grupo, mesmo sem ser seu amigo no GIRO LR.', [
         { text: 'Agora não', style: 'cancel' },
         { text: 'Compartilhar link', onPress: () => convidarPorLink(id, nome) },
       ]);
@@ -121,7 +121,7 @@ export default function Pessoas() {
     const { data, error } = await supabase.rpc('find_user_by_email', { p_email: email });
     const achado = (data as { user_id: string; display_name: string }[] | null)?.[0];
     if (error) return setErro(mensagemDeErro(error));
-    if (!achado) return setErro('Ninguém com esse e-mail usa o Ponto ainda.');
+    if (!achado) return setErro('Ninguém com esse e-mail usa o GIRO LR ainda.');
     await rodar(() => supabase.rpc('send_friend_request', { p_user: achado.user_id }), `Pedido enviado para ${achado.display_name}.`);
     setEmail('');
   }

@@ -25,16 +25,16 @@ export function linkDeAmizade(codigo: string): string {
 export async function compartilharConvite(e: { title: string; starts_at: string; location_name: string | null; invite_code: string }) {
   const onde = e.location_name ? `\n📍 Encontro: ${e.location_name}` : '';
   await Share.share({
-    message: `${e.title} · ${data(e.starts_at)} às ${hora(e.starts_at)}${onde}\nConfirme sua presença no Ponto: ${linkDoConvite(e.invite_code)}`,
+    message: `${e.title} · ${data(e.starts_at)} às ${hora(e.starts_at)}${onde}\nConfirme sua presença no GIRO LR: ${linkDoConvite(e.invite_code)}`,
   });
 }
 
 export async function compartilharGrupo(nome: string, codigo: string) {
-  await Share.share({ message: `Entre no grupo "${nome}" no Ponto: ${linkDoGrupo(codigo)}` });
+  await Share.share({ message: `Entre no grupo "${nome}" no GIRO LR: ${linkDoGrupo(codigo)}` });
 }
 
 export async function compartilharMeuLink(codigo: string) {
-  await Share.share({ message: `Me adicione no Ponto para combinarmos os encontros: ${linkDeAmizade(codigo)}` });
+  await Share.share({ message: `Me adicione no GIRO LR para combinarmos os encontros: ${linkDeAmizade(codigo)}` });
 }
 
 // Link aberto sem login: guardado para voltar a ele depois de entrar.

@@ -385,6 +385,33 @@ Deno.test("lembrete do convite: outro título, mesmo corpo e mesmos botões (025
   assertEquals(lembrete.categoryId, "invite");
 });
 
+// ------------------------------------------------ respostas ao convite (026)
+Deno.test("respostas: uma pessoa no título e a contagem no corpo", () => {
+  const m = montarConteudo(entrega({
+    kind: "rsvp_update",
+    payload: { answers: [{ name: "Ana Souza", rsvp: "confirmed" }], rsvp_counts: { confirmed: 3, maybe: 1, declined: 1, invited: 2 } },
+  }));
+  assertEquals(m.title, "Ana vai");
+  assertEquals(m.body, "Pedal · 3 vão, 1 talvez, 1 não vai, 2 sem resposta");
+  assertEquals(m.data, { kind: "rsvp_update", event_id: "evt-1" });
+  assertEquals(m.channelId, "group");
+  const nao = montarConteudo(entrega({ kind: "rsvp_update", payload: { answers: [{ name: "Caio", rsvp: "declined" }], rsvp_counts: { confirmed: 1 } } }));
+  assertEquals(nao.title, "Caio não vai");
+  assertEquals(nao.body, "Pedal · 1 vai");
+});
+
+Deno.test("respostas: várias juntas viram um push com a lista", () => {
+  const m = montarConteudo(entrega({
+    kind: "rsvp_update",
+    payload: {
+      answers: [{ name: "Ana", rsvp: "confirmed" }, { name: "Bruno Lima", rsvp: "confirmed" }, { name: "Caio", rsvp: "declined" }, { name: "Dani", rsvp: "maybe" }],
+      rsvp_counts: { confirmed: 4, maybe: 1, declined: 1 },
+    },
+  }));
+  assertEquals(m.title, "Pedal: 4 respostas");
+  assertEquals(m.body, "Ana e Bruno vão; Dani talvez vá; Caio não vai. Agora: 4 vão, 1 talvez, 1 não vai.");
+});
+
 // ------------------------------------------------ lista do que levar (020)
 Deno.test("prontidão mostra o andamento da lista e o obrigatório que falta", () => {
   const antes = new Date("2026-12-12T10:00:00Z");

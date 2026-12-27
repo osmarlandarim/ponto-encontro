@@ -27,6 +27,8 @@ export default function Perfil() {
   const [msg, setMsg] = useState<{ texto: string; erro?: boolean } | null>(null);
   const [push, setPush] = useState<'ok' | 'negado' | 'erro' | '...'>('...');
   const [avisosGrupo, setAvisosGrupo] = useState(true);
+  // Respostas aos meus eventos (026); null até ler, e some se o banco ainda não tiver a coluna
+  const [avisosRespostas, setAvisosRespostas] = useState<boolean | null>(null);
   const [auto, setAuto] = useState<'off' | 'ok' | 'parcial'>('off');
   const [total, setTotal] = useState<{ amigos: number; grupos: number } | null>(null);
   const [conectando, setConectando] = useState(false);
@@ -43,6 +45,9 @@ export default function Perfil() {
       setFoto(data.avatar_url);
       setAvisosGrupo(data.notify_group_updates);
     }
+    // Separado: se a coluna não existir, o resto do perfil carrega igual
+    supabase.from('profiles').select('notify_rsvp_updates').eq('id', id).single()
+      .then(({ data: r, error }) => { if (!error && r) setAvisosRespostas(r.notify_rsvp_updates); });
     Promise.all([
       supabase.rpc('list_friends'),
       supabase.from('group_members').select('group_id', { count: 'exact', head: true }).eq('user_id', id).eq('status', 'active'),
@@ -76,6 +81,15 @@ export default function Perfil() {
     const { error } = await supabase.from('profiles').update({ notify_group_updates: v }).eq('id', id);
     if (error) {
       setAvisosGrupo(!v);
+      setMsg({ texto: mensagemDeErro(error), erro: true });
+    }
+  }
+
+  async function trocarAvisosRespostas(v: boolean) {
+    setAvisosRespostas(v);   // otimista
+    const { error } = await supabase.from('profiles').update({ notify_rsvp_updates: v }).eq('id', id);
+    if (error) {
+      setAvisosRespostas(!v);
       setMsg({ texto: mensagemDeErro(error), erro: true });
     }
   }
@@ -179,6 +193,14 @@ export default function Perfil() {
         valor={avisosGrupo}
         onTrocar={trocarAvisosGrupo}
       />
+      {avisosRespostas !== null ? (
+        <Chave
+          rotulo="Respostas aos meus eventos"
+          descricao="Saber quando alguém responde Vou, Talvez ou Não vou nos eventos que você organiza ou, como dono ou admin, nos do seu grupo. Respostas seguidas chegam juntas."
+          valor={avisosRespostas}
+          onTrocar={trocarAvisosRespostas}
+        />
+      ) : null}
 
       <Secao>Localização</Secao>
       <Chave

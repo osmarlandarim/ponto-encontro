@@ -99,7 +99,7 @@ export default function Entrar() {
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.fundo }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Tela contentContainerStyle={{ paddingTop: 96 }}>
         <View style={{ gap: esp[2], marginBottom: esp[4] }}>
-          <Texto estilo="display" style={{ fontSize: 40, lineHeight: 44 }}>Ponto</Texto>
+          <Texto estilo="display" style={{ fontSize: 40, lineHeight: 44 }}>GIRO LR</Texto>
           <Texto suave>Quem está a caminho, em tempo real.</Texto>
         </View>
         {criar ? <Campo rotulo="Seu nome" value={nome} onChangeText={setNome} autoComplete="name" textContentType="name" /> : null}

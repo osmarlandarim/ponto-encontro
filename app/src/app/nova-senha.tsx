@@ -40,7 +40,7 @@ export default function NovaSenha() {
     // Quem estava com a conta aberta em outro aparelho precisa da senha nova
     await supabase.auth.signOut({ scope: 'others' }).catch(() => undefined);
     if (criar) Alert.alert('Senha criada', 'Agora você também pode entrar com seu e-mail e esta senha.');
-    else Alert.alert('Senha trocada', 'Use a senha nova da próxima vez que entrar. Se você usa o Ponto em outro aparelho, entre de novo nele.');
+    else Alert.alert('Senha trocada', 'Use a senha nova da próxima vez que entrar. Se você usa o GIRO LR em outro aparelho, entre de novo nele.');
     if (peloLink || !router.canGoBack()) router.replace('/');
     else router.back();
   }

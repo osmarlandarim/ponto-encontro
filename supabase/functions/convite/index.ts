@@ -31,7 +31,7 @@ export function responder(url: URL, userAgent: string): Response {
   }
   if (url.searchParams.has("sem_app")) {
     return texto(200,
-      `Este ${tipo.nome} abre no app Ponto, que ainda não está instalado neste celular.\n` +
+      `Este ${tipo.nome} abre no app GIRO LR, que ainda não está instalado neste celular.\n` +
       "Peça o link de instalação a quem te convidou e depois toque no convite de novo.");
   }
   if (/Android/i.test(userAgent)) {
@@ -42,8 +42,8 @@ export function responder(url: URL, userAgent: string): Response {
     return new Response(null, { status: 302, headers: { Location: intent, "Cache-Control": "no-store" } });
   }
   return texto(200,
-    "Este convite abre no app Ponto. Por enquanto o app está disponível só para Android.\n" +
-    "Abra este link num celular Android com o Ponto instalado.");
+    "Este convite abre no app GIRO LR. Por enquanto o app está disponível só para Android.\n" +
+    "Abra este link num celular Android com o GIRO LR instalado.");
 }
 
 function texto(status: number, corpo: string): Response {

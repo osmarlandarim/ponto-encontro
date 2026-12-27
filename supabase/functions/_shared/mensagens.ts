@@ -19,7 +19,8 @@ export type PushKind =
   | "finish_check"
   | "participant_stopped"
   | "group_departed"        // 022: o grupo saiu do ponto (para quem não chegou)
-  | "group_departed_late";  // 022: chegou depois que o grupo saiu
+  | "group_departed_late"   // 022: chegou depois que o grupo saiu
+  | "rsvp_update";          // 026: respostas ao convite, para quem lidera o evento
 
 /** Dados das votações (migration 013) e da lista do que levar (020), no payload. */
 export interface DadosExtras {
@@ -39,6 +40,8 @@ export interface DadosExtras {
   missing?: string[];   // readiness: obrigatórios ainda não marcados
   note?: string;        // participant_stopped: recado de quem parou
   departed_at?: string; // group_departed(_late): quando o grupo saiu do ponto
+  answers?: { name: string; rsvp: string }[];   // rsvp_update: quem respondeu e o quê
+  rsvp_counts?: Record<string, number>;          // rsvp_update: confirmed, maybe, declined, invited
 }
 
 /** Uma linha devolvida por claim_push_batch. */
@@ -134,6 +137,32 @@ const FRASE_STATUS: Record<string, string> = {
   cannot_go: "não vai mais",
 };
 
+/** Respostas ao convite (026): "3 vão, 1 talvez, 1 não vai, 2 sem resposta". */
+export function resumoRespostas(c: Record<string, number> | null | undefined): string {
+  const n = c ?? {};
+  const partes: string[] = [];
+  if (n.confirmed) partes.push(n.confirmed === 1 ? "1 vai" : `${n.confirmed} vão`);
+  if (n.maybe) partes.push(`${n.maybe} talvez`);
+  if (n.declined) partes.push(n.declined === 1 ? "1 não vai" : `${n.declined} não vão`);
+  if (n.invited) partes.push(`${n.invited} sem resposta`);
+  return partes.join(", ");
+}
+
+const RESPOSTA_UMA: Record<string, string> = { confirmed: "vai", maybe: "talvez vá", declined: "não vai" };
+const RESPOSTA_VARIAS: Record<string, string> = { confirmed: "vão", maybe: "talvez", declined: "não vão" };
+
+/** "Ana e Bruno vão; Caio não vai" (na ordem: vão, talvez, não vão). */
+function listarRespostas(respostas: { name: string; rsvp: string }[]): string {
+  return ["confirmed", "maybe", "declined"]
+    .map((r) => {
+      const nomes = respostas.filter((a) => a.rsvp === r).map((a) => a.name.split(" ")[0]);
+      if (!nomes.length) return "";
+      return `${enumerar(nomes)} ${nomes.length === 1 ? RESPOSTA_UMA[r] : RESPOSTA_VARIAS[r]}`;
+    })
+    .filter(Boolean)
+    .join("; ");
+}
+
 /** "1 no ponto, 3 a caminho, 2 se preparando" (só os confirmados). */
 export function resumoDoGrupo(counts: Record<string, number> | null | undefined): string {
   const c = counts ?? {};
@@ -211,6 +240,24 @@ export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
         data: { kind: e.kind, event_id: e.event_id! },
         sound: "default",
         priority: "high",
+      };
+    }
+    case "rsvp_update": {
+      const respostas = e.payload?.answers ?? [];
+      const resumo = resumoRespostas(e.payload?.rsvp_counts);
+      const data = { kind: e.kind, event_id: e.event_id! };
+      if (respostas.length === 1) {
+        const r = respostas[0];
+        return {
+          title: `${r.name.split(" ")[0]} ${RESPOSTA_UMA[r.rsvp] ?? "respondeu"}`,
+          body: resumo ? `${titulo} · ${resumo}` : titulo,
+          data, sound: "default", channelId: "group",
+        };
+      }
+      return {
+        title: respostas.length ? `${titulo}: ${respostas.length} respostas` : `${titulo}: respostas novas`,
+        body: [listarRespostas(respostas), resumo ? `Agora: ${resumo}` : ""].filter(Boolean).join(". ") + ".",
+        data, sound: "default", channelId: "group",
       };
     }
     case "status_update": {

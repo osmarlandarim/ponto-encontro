@@ -25,7 +25,7 @@ async function apkNovo(): Promise<boolean> {
   const corpo = `${v.notes ? `${v.notes}\n\n` : ''}Toque em Atualizar para baixar e depois confirme a instalação.`;
   const baixar = { text: 'Atualizar', onPress: () => { Linking.openURL(v.url); } };
   Alert.alert(
-    v.required ? 'Atualize o Ponto' : `Nova versão do Ponto (${v.version_name})`,
+    v.required ? 'Atualize o GIRO LR' : `Nova versão do GIRO LR (${v.version_name})`,
     v.required ? `Esta versão não funciona mais. ${corpo}` : corpo,
     v.required ? [baixar] : [{ text: 'Depois', style: 'cancel' }, baixar],
     { cancelable: !v.required },
@@ -39,7 +39,7 @@ async function codigoNovo(): Promise<boolean> {
   if (!r.isAvailable) return false;
   const f = await Updates.fetchUpdateAsync();
   if (!f.isNew) return false;
-  Alert.alert('O Ponto foi atualizado', 'Reiniciar agora para usar a versão nova?', [
+  Alert.alert('O GIRO LR foi atualizado', 'Reiniciar agora para usar a versão nova?', [
     { text: 'Depois', style: 'cancel' },
     { text: 'Reiniciar', onPress: () => { Updates.reloadAsync().catch(() => undefined); } },
   ]);
