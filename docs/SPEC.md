@@ -2,6 +2,8 @@
 
 > Versão 0.3 · 10/12/2026 · Fonte: `RESUMO-PONTO.md` e migrations `001` a `004`
 >
+> **Chegada no ponto (29/12/2026, migration `027_chegada_no_ponto.sql`, app pelo EAS Update):** depois do pedal do Shopping Jockey, em que a chegada de um participante não foi marcada sozinha: a cerca do ponto passou de 200 m para **300 m**; o aviso de chegada diz o lugar do ponto ("Valdair chegou no ponto: Shopping jockey"), porque o título do evento era o destino e confundiu; e quem marca "No ponto" na mão manda só a distância até o pino, para diagnóstico (`note_arrival_check`, tabela `arrival_checks`). Destino do pedal registrado como P27.
+
 > **Nome e ícone (27/12/2026, app 0.3.1):** o app passa a se chamar **GIRO LR** (nome embaixo do ícone, textos, permissões e página de convite). Ícone: um G que dá a volta como uma seta, verde neon `#8DFF1A` sobre preto `#0A0A0A` (arquivos em `app/assets/`). Ficam como estão, de propósito: o pacote `br.com.ponto.app`, o esquema `ponto://`, o slug do Expo e os nomes dos projetos no Supabase, Firebase e Google Cloud, que o usuário não vê; trocar o pacote obrigaria todos a reinstalar. As cores do app continuam as do Ponto (coral). Falta: o nome no e-mail do Supabase Auth e na tela de consentimento do Google, e a consulta da marca "GIRO" no INPI (classes 9 e 42), por causa da marca de capacetes Giro.
 >
 > **Lembrar o convite (24/12/2026, migration 025, R-27):** no painel do evento, o organizador e o dono e os admins do grupo mandam de novo o convite para quem ainda não respondeu, uma pessoa ("Lembrar") ou todas ("Lembrar todos"). Chega o mesmo push do convite, com Vou / Talvez / Não vou, e o título "{quem} está esperando sua resposta". Pausa de 1 h entre convite e lembretes; até 3 por pessoa. Publicado pelo EAS Update na 0.3.0.
@@ -222,6 +224,7 @@ Erros comuns a todas as funções do app: `ERR_NOT_AUTHENTICATED`, `ERR_ACCOUNT_
 | `invite_to_event(p_event, p_users uuid[] = '{}', p_group?)` → `int` | organizador | R-19. Devolve quantos foram convidados. | `ERR_NOT_ORGANIZER`, `ERR_EVENT_CANCELLED`, `ERR_EVENT_PAST`, `ERR_GROUP_NOT_FOUND`, `ERR_NOT_FRIEND`, `ERR_TOO_MANY` (mais de 200 avulsos) |
 | `remind_invite(p_event, p_user?)` → `int` | organizador, dono e admins do grupo | R-27. Sem `p_user`, lembra todos que não responderam; quem está no intervalo de 1 h ou já teve 3 lembretes é pulado. Devolve quantos lembretes entraram na fila. | `ERR_NOT_ALLOWED`, `ERR_EVENT_CANCELLED`, `ERR_EVENT_PAST`, `ERR_NOT_INVITED` |
 | `invite_reminders(p_event)` → linhas | organizador, dono e admins do grupo (os outros recebem vazio) | De quem não respondeu: `user_id`, `last_sent_at` (convite ou último lembrete), `reminders` e `next_at` (quando dá para lembrar de novo; nulo depois do 3º). | — |
+| `note_arrival_check(p_event, p_meters, p_accuracy, p_auto_on, p_background, p_had_fence)` → `void` | participante "No ponto" | Migration 027, diagnóstico. O app chama quando a pessoa marca "No ponto" na mão: distância até o pino em metros (arredondada para 10 m, nunca a posição), precisão do GPS, se a marcação automática estava ligada, se havia permissão "o tempo todo" e se a cerca existia no celular. Uma linha por pessoa e evento em `arrival_checks`, sem leitura pelo app (RLS sem políticas). Sem estar "No ponto", não grava. | `ERR_NOT_ALLOWED` |
 
 #### 7.1.1 Amigos
 
@@ -326,7 +329,7 @@ Quando alguém toca em "Saí atrasado", ou quando quem respondeu depois do prazo
 
 ### 9.1.2 Aviso do grupo (`status_update`, migration 009)
 Quando alguém marca o próprio status (Me preparando, A caminho, No ponto ou Não vou), os outros confirmados e "talvez" do evento recebem um aviso, para não precisarem ficar olhando o painel. Quem marcou "Não vou" não recebe.
-- **Título:** `{nome} está se preparando` / `está a caminho` / `chegou no ponto` / `não vai mais`
+- **Título:** `{nome} está se preparando` / `está a caminho` / `chegou no ponto` / `não vai mais`. Desde a 027, a chegada diz o lugar do ponto quando o evento tem: `{nome} chegou no ponto: {location_name}` (o título do evento continua no corpo).
 - **Corpo:** `{título do evento} · 1 no ponto, 3 a caminho, 2 se preparando` (resumo dos confirmados na hora do envio; omite os zeros).
 - **Dados:** `{ event_id, kind: "status_update" }`. O toque abre o painel do evento.
 - **Sem spam:** cada pessoa gera no máximo um aviso por status por evento. No envio, descarta o aviso se a pessoa já mudou de status de novo, se existe um mais novo do mesmo evento para quem recebe (vai só o mais novo, com o resumo atual) ou se é o "A caminho" de quem já gerou o "saiu atrasado" (9.1.1).
@@ -610,7 +613,7 @@ Referência visual: o protótipo HTML do painel.
     - o link colado vira pino sozinho; se ainda não foi lido, é lido ao salvar, e o app não salva perdendo o link em silêncio;
     - **"Achar pelo nome"** procura o texto do ponto de encontro com a busca de endereços do Android (`geocodeAsync`, sem chave), na cidade da pessoa, e pede para confirmar o endereço. Um link que só traz o nome do lugar passa pelo mesmo caminho;
     - o painel mostra se a marcação automática está ligada, o que ela faz naquele evento, e permite ligar ali mesmo;
-    - o raio da cerca do encontro passou de 150 m para 200 m (shoppings e parques);
+    - o raio da cerca do encontro passou de 150 m para 200 m (shoppings e parques), e depois para **300 m** (29/12/2026, migration 027: no Shopping Jockey uma chegada não foi marcada);
     - "A caminho" tocado na notificação com o app fechado espera gravar o lugar de saída.
   - **Saída automática (migration 018, dez/2026).** Quem marcou "Me preparando" e se afastou sem tocar em "A caminho" é marcado sozinho.
     - **Regra:** ao marcar "Me preparando", o celular guarda onde a pessoa está, com raio de **500 m** (maior que os outros, para não errar com o GPS ou uma ida à esquina). Sair desse raio vira `on_the_way`. O servidor só aceita essa marcação automática a partir de `preparing`, então o que a pessoa marcou na mão nunca é trocado.
@@ -785,7 +788,7 @@ Referência visual: o protótipo HTML do painel.
   - **Em aberto:** (1) a página do evento público aparece na web para quem não tem conta, ou só no app? (2) menores de 18 podem pedir para entrar? (3) a fase 2 usa a cidade do perfil ou a localização do celular?
 
 - **P25 — "Está chegando": aviso quando alguém está a poucos minutos do ponto. Sugestão (27/12/2026), para uma versão futura; nada feito.** Exemplo: o encontro é na Praça do Japão e o grupo quer saber quem está quase lá, sem ninguém precisar mandar mensagem. Não precisa de rota em andamento: usa as cercas da marcação automática (P19), que o Android vigia com o app fechado e quase sem gastar bateria.
-  - **Como funciona:** ao marcar "A caminho", o app registra mais uma cerca em volta do pino, maior que a de chegada (cerca `c`, além da de ~200 m do "No ponto" e da de 1 km da saída do grupo, R-26). Entrar nela manda ao grupo "{nome} está chegando (a uns 1,5 km)". Depois, a cerca de 200 m marca "No ponto", como hoje.
+  - **Como funciona:** ao marcar "A caminho", o app registra mais uma cerca em volta do pino, maior que a de chegada (cerca `c`, além da de 300 m do "No ponto" e da de 1 km da saída do grupo, R-26). Entrar nela manda ao grupo "{nome} está chegando (a uns 1,5 km)". Depois, a cerca de 200 m marca "No ponto", como hoje.
   - **Tamanho da cerca** (o que se anda em uns 5 minutos): bike ~1,5 km (20 km/h), a pé ~400 m, corrida ~800 m, carro na cidade ~2,5 km. Padrão pelo tipo do evento, com opção de o organizador mudar no Novo evento. Nunca menor que 2 vezes a cerca de chegada, para os dois avisos não saírem juntos.
   - **Texto em distância, não em minutos:** a cerca mede linha reta, e um rio ou uma via expressa no meio muda o tempo de verdade. "A uns 1,5 km" é sempre verdade; "a 5 minutos" pode não ser.
   - **Regras:** só em evento com pino; só para quem está confirmado, "A caminho" e com a marcação automática ligada; um aviso por pessoa por evento; não sai se a pessoa já está "No ponto" ou "Parei no caminho", nem se a cerca disparou antes do alerta. Quem recebe: os mesmos do aviso do grupo (9.1.2), confirmados e "talvez", sem quem silenciou o evento ou desligou os avisos do grupo. No painel, a pessoa aparece com "chegando" ao lado do "A caminho".
@@ -799,6 +802,13 @@ Referência visual: o protótipo HTML do painel.
   - **Depois:** Health Connect, do Android. Recebe dados do Garmin e de outros apps, mas a distância e a subida chegam de forma irregular.
   - **Privacidade:** o arquivo e a atividade trazem o trajeto completo, que mostra onde a pessoa mora. Lemos só os números e descartamos o trajeto; o banco guarda só o resumo. Nada é buscado sem a pessoa ter conectado a conta ou compartilhado o arquivo.
   - **No banco (esboço):** em `event_participants`, além de `distance_km`: `moving_time_s?`, `elevation_gain_m?`, `avg_speed_kmh?` e `activity_source?` (`manual` | `strava` | `file`). A distância vinda do Strava ou do arquivo substitui a digitada, e a pessoa ainda pode corrigir. No painel encerrado, o resumo do grupo soma e tira a média só de quem tem dados.
+
+- **P27 — Destino do pedal: marcar a chegada no destino. Sugestão (29/12/2026), para uma versão futura; nada feito.** No pedal de 29/12 o encontro foi no Shopping Jockey e o destino era a Praça de Quatro Barras. O app só vigia o ponto de encontro, o lugar de saída e a volta para casa; o destino não tem cerca, então ninguém é marcado ao chegar lá.
+  - **Como seria:** campo opcional "Destino" no evento, com pino (o mesmo "Achar pelo nome" ou link do mapa do ponto de encontro). Com a marcação automática ligada, o celular vigia uma cerca de ~300 m no destino, a partir da saída do grupo (R-26) ou do início. Entrar nela grava a chegada ao destino e avisa o grupo uma vez: "{nome} chegou em Praça de Quatro Barras". No painel, a pessoa aparece com "no destino" e a hora.
+  - **Não é um status novo:** "No ponto" e "Finalizei" continuam como estão. A chegada ao destino é só uma marca a mais (`event_participants.destination_at?`), e o fim automático continua sendo a volta para casa.
+  - **Regras:** só para quem está "No ponto" ou "A caminho" depois do início; uma vez por pessoa; não sai para quem marcou "Parei no caminho". Quem recebe: os mesmos do aviso do grupo (9.1.2), sem quem silenciou o evento.
+  - **No banco (esboço):** `events.destination_name?`, `destination_latitude?`, `destination_longitude?`; `mark_destination(p_event)` (só com o destino definido e depois do início), que grava e enfileira o push `destination_arrived` pela fila de sempre, com dedupe por pessoa e evento.
+  - **Depois:** paradas no caminho (mais de um ponto, como um café no meio do pedal), e o título do evento sugerido pelo destino ("Pedal até Quatro Barras").
 
 ## 15. Plano de testes
 

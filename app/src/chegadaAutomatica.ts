@@ -320,12 +320,42 @@ const esquecerEvento = (eventoId: string) => emOrdem(async () => {
   await registrarCercas(estado);
 });
 
+/**
+ * "No ponto" marcado na mão (027): manda ao servidor só a distância até o pino
+ * (nunca a posição), a precisão do GPS e se a cerca existia, para entender por
+ * que a marcação automática não marcou. Uma vez por evento; sem permissão de
+ * localização, não manda nada (e não pede).
+ */
+async function anotarChegadaNaMao(eventoId: string): Promise<void> {
+  if ((await Location.getForegroundPermissionsAsync()).status !== 'granted') return;
+  const ev = (await lerEstado())[eventoId];
+  const pino = ev?.e
+    ?? await supabase.from('events').select('latitude, longitude').eq('id', eventoId).maybeSingle()
+      .then(({ data }) => (data?.latitude != null && data.longitude != null ? { lat: data.latitude, lng: data.longitude } : null));
+  if (!pino) return;   // evento sem pino: não há cerca de chegada
+  const tempo = new Promise<null>((ok) => setTimeout(() => ok(null), 15_000));
+  const pos = await Promise.race([
+    Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }).catch(() => null),
+    tempo,
+  ]);
+  const metros = pos ? Math.round(distancia({ lat: pos.coords.latitude, lng: pos.coords.longitude }, pino) / 10) * 10 : null;
+  await supabase.rpc('note_arrival_check', {
+    p_event: eventoId,
+    p_meters: metros,
+    p_accuracy: pos?.coords.accuracy != null ? Math.round(pos.coords.accuracy) : null,
+    p_auto_on: await chegadaAutoLigada(),
+    p_background: await temPermissaoSegundoPlano(),
+    p_had_fence: !!ev?.e,
+  });
+}
+
 /** Depois de a pessoa marcar um status (na tela ou na notificação). */
 export async function depoisDoStatus(eventoId: string, eu: string, status: string): Promise<void> {
   if (status === 'stopped') await esquecerEvento(eventoId);
   if (status === 'on_the_way') await registrarSaida(eventoId, eu);
   else if (status === 'preparing') await registrarPreparo(eventoId, eu);
   else await sincronizarCercas(eu);
+  if (status === 'arrived') await anotarChegadaNaMao(eventoId).catch(() => undefined);
 }
 
 // ------------------------------------------------------------- ao abrir o app

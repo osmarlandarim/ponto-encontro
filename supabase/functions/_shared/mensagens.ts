@@ -42,6 +42,7 @@ export interface DadosExtras {
   departed_at?: string; // group_departed(_late): quando o grupo saiu do ponto
   answers?: { name: string; rsvp: string }[];   // rsvp_update: quem respondeu e o quê
   rsvp_counts?: Record<string, number>;          // rsvp_update: confirmed, maybe, declined, invited
+  place?: string;       // status_update "arrived" (027): o lugar do ponto (events.location_name)
 }
 
 /** Uma linha devolvida por claim_push_batch. */
@@ -262,8 +263,10 @@ export function montarConteudo(e: Entrega, agora: Date = new Date()): Conteudo {
     }
     case "status_update": {
       const resumo = resumoDoGrupo(e.counts);
+      // Chegada: diz onde é o ponto (027). O título do evento pode ser o destino do pedal
+      const lugar = e.subject_status === "arrived" ? e.payload?.place?.trim() : "";
       return {
-        title: `${quem} ${FRASE_STATUS[e.subject_status ?? ""] ?? "atualizou o status"}`,
+        title: `${quem} ${FRASE_STATUS[e.subject_status ?? ""] ?? "atualizou o status"}${lugar ? `: ${lugar}` : ""}`,
         body: resumo ? `${titulo} · ${resumo}` : titulo,
         data: { kind: e.kind, event_id: e.event_id! },
         sound: "default",

@@ -216,6 +216,24 @@ Deno.test("aviso do grupo: quem mudou, o resumo e só dados no Android", () => {
   assertEquals(semResumo.body, "Pedal");
 });
 
+Deno.test("chegada no ponto diz o lugar (027); sem lugar, como antes", () => {
+  const com = montarConteudo(entrega({
+    kind: "status_update", subject_name: "Valdair", subject_status: "arrived",
+    counts: { arrived: 1 }, payload: { place: " Shopping jockey " },
+  }));
+  assertEquals(com.title, "Valdair chegou no ponto: Shopping jockey");
+  assertEquals(com.body, "Pedal · 1 no ponto");
+
+  const sem = montarConteudo(entrega({ kind: "status_update", subject_name: "Valdair", subject_status: "arrived", counts: {} }));
+  assertEquals(sem.title, "Valdair chegou no ponto");
+
+  // Outro status não leva o lugar, mesmo se vier no payload
+  const outro = montarConteudo(entrega({
+    kind: "status_update", subject_name: "Valdair", subject_status: "on_the_way", counts: {}, payload: { place: "Jockey" },
+  }));
+  assertEquals(outro.title, "Valdair está a caminho");
+});
+
 Deno.test("outros pushes no Android continuam com título (sem botões)", () => {
   const [m] = montarMensagens(entrega({ kind: "event_cancelled", platforms: ["android"] }));
   assertMatch(m.title!, /foi cancelado$/);

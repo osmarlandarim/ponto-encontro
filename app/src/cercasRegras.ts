@@ -1,7 +1,7 @@
 // Regras das cercas (SPEC P19 e saída do grupo, 022), sem nada do celular, para testar com `npm test`.
 // A ligação com o Android e com o servidor fica em chegadaAutomatica.ts.
 export const RAIO = {
-  e: 200,   // ponto de encontro: um shopping ou parque passa fácil de 150 m
+  e: 300,   // ponto de encontro: um shopping ou parque passa fácil de 200 m (era 200; 29/12/2026, pedal do Jockey)
   s: 200,   // de onde a pessoa saiu
   p: 500,   // onde marcou "Me preparando": maior, para não errar com o GPS ou uma ida à esquina
   g: 1000,  // em volta do ponto, depois de chegar: sair dela é sair com o grupo (022)
